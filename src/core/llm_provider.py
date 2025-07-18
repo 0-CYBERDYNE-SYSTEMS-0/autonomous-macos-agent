@@ -1,0 +1,202 @@
+import os
+import logging
+from typing import Dict, List, Optional, Any
+from litellm import completion, Router
+from litellm.exceptions import AuthenticationError, RateLimitError, APIError
+from ..config.models import LLMProviderConfig, Config
+
+class LLMProvider:
+    def __init__(self, config: Config):
+        self.config = config
+        self.logger = logging.getLogger(__name__)
+        self.router = None
+        self._setup_router()
+    
+    def _setup_router(self):
+        """Set up LiteLLM router with all enabled providers"""
+        enabled_providers = {
+            name: provider 
+            for name, provider in self.config.llm.providers.items() 
+            if provider.enabled
+        }
+        
+        if not enabled_providers:
+            raise ValueError("No LLM providers are enabled")
+        
+        model_list = []
+        for provider_name, provider_config in enabled_providers.items():
+            model_config = self._get_model_config(provider_name, provider_config)
+            if model_config:
+                model_list.append(model_config)
+        
+        if model_list:
+            self.router = Router(model_list=model_list)
+        
+        self.logger.info(f"LLM Router initialized with {len(model_list)} providers")
+    
+    def _get_model_config(self, provider_name: str, provider_config: LLMProviderConfig) -> Optional[Dict[str, Any]]:
+        """Get model configuration for a specific provider"""
+        try:
+            base_config = {
+                "model_name": provider_name,
+                "litellm_params": {
+                    "model": f"{provider_name}/{provider_config.model}",
+                }
+            }
+            
+            # Add API key if available
+            api_key = provider_config.get_api_key()
+            if api_key:
+                base_config["litellm_params"]["api_key"] = api_key
+            
+            # Add API base for local models
+            if provider_config.api_base:
+                base_config["litellm_params"]["api_base"] = provider_config.api_base
+            
+            # Special handling for different providers
+            if provider_name == "ollama":
+                base_config["litellm_params"]["model"] = f"ollama/{provider_config.model}"
+            elif provider_name == "lmstudio":
+                base_config["litellm_params"]["model"] = f"openai/{provider_config.model}"
+                base_config["litellm_params"]["api_key"] = provider_config.api_key or "fake_key"
+            
+            return base_config
+            
+        except Exception as e:
+            self.logger.error(f"Failed to configure provider {provider_name}: {e}")
+            return None
+    
+    def complete(self, 
+                 messages: List[Dict[str, str]], 
+                 model: Optional[str] = None,
+                 **kwargs) -> Dict[str, Any]:
+        """Complete a conversation with fallback handling"""
+        model_name = model or self.config.llm.default_provider
+        
+        # Try primary model
+        try:
+            if self.router:
+                response = self.router.completion(
+                    model=model_name,
+                    messages=messages,
+                    **kwargs
+                )
+            else:
+                response = self._direct_completion(model_name, messages, **kwargs)
+            
+            return self._format_response(response)
+            
+        except Exception as e:
+            self.logger.warning(f"Primary model {model_name} failed: {e}")
+            
+            # Try fallback providers
+            for fallback_provider in self.config.llm.fallback_providers:
+                if fallback_provider == model_name:
+                    continue
+                    
+                try:
+                    self.logger.info(f"Trying fallback provider: {fallback_provider}")
+                    
+                    if self.router:
+                        response = self.router.completion(
+                            model=fallback_provider,
+                            messages=messages,
+                            **kwargs
+                        )
+                    else:
+                        response = self._direct_completion(fallback_provider, messages, **kwargs)
+                    
+                    return self._format_response(response)
+                    
+                except Exception as fallback_error:
+                    self.logger.warning(f"Fallback provider {fallback_provider} failed: {fallback_error}")
+                    continue
+            
+            # If all providers fail, raise the original error
+            raise e
+    
+    def _direct_completion(self, provider_name: str, messages: List[Dict[str, str]], **kwargs) -> Dict[str, Any]:
+        """Direct completion without router"""
+        provider_config = self.config.llm.providers.get(provider_name)
+        if not provider_config:
+            raise ValueError(f"Provider {provider_name} not found")
+        
+        # Set up environment variables for the provider
+        api_key = provider_config.get_api_key()
+        if api_key:
+            if provider_name == "openai":
+                os.environ["OPENAI_API_KEY"] = api_key
+            elif provider_name == "anthropic":
+                os.environ["ANTHROPIC_API_KEY"] = api_key
+            elif provider_name == "groq":
+                os.environ["GROQ_API_KEY"] = api_key
+            elif provider_name == "openrouter":
+                os.environ["OPENROUTER_API_KEY"] = api_key
+        
+        # Build model identifier
+        if provider_name == "ollama":
+            model_id = f"ollama/{provider_config.model}"
+        elif provider_name == "lmstudio":
+            model_id = f"openai/{provider_config.model}"
+        else:
+            model_id = f"{provider_name}/{provider_config.model}"
+        
+        completion_kwargs = {
+            "model": model_id,
+            "messages": messages,
+            **kwargs
+        }
+        
+        # Add API base for local models
+        if provider_config.api_base:
+            completion_kwargs["api_base"] = provider_config.api_base
+        
+        return completion(**completion_kwargs)
+    
+    def _format_response(self, response: Any) -> Dict[str, Any]:
+        """Format the response from LiteLLM"""
+        try:
+            if hasattr(response, 'choices') and response.choices:
+                return {
+                    "content": response.choices[0].message.content,
+                    "model": response.model,
+                    "usage": response.usage.dict() if hasattr(response, 'usage') else None,
+                    "finish_reason": response.choices[0].finish_reason
+                }
+            else:
+                return {
+                    "content": str(response),
+                    "model": "unknown",
+                    "usage": None,
+                    "finish_reason": "unknown"
+                }
+        except Exception as e:
+            self.logger.error(f"Failed to format response: {e}")
+            return {
+                "content": str(response),
+                "model": "unknown",
+                "usage": None,
+                "finish_reason": "error"
+            }
+    
+    def get_available_providers(self) -> List[str]:
+        """Get list of available providers"""
+        return [
+            name for name, provider in self.config.llm.providers.items()
+            if provider.enabled
+        ]
+    
+    def health_check(self) -> Dict[str, bool]:
+        """Check health of all providers"""
+        results = {}
+        
+        for provider_name in self.get_available_providers():
+            try:
+                test_messages = [{"role": "user", "content": "Hello"}]
+                self.complete(test_messages, model=provider_name)
+                results[provider_name] = True
+            except Exception as e:
+                self.logger.warning(f"Health check failed for {provider_name}: {e}")
+                results[provider_name] = False
+        
+        return results
