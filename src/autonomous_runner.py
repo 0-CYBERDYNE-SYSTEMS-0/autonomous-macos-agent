@@ -15,11 +15,11 @@ from typing import Optional
 # Add src directory to path
 sys.path.insert(0, str(Path(__file__).parent))
 
-from config import ConfigManager
-from core.autonomous_core import AutonomousCore
-from utils.logger import setup_logging
-from utils.safety import SafetyChecker
-from utils.performance import PerformanceMonitor
+from .config import ConfigManager
+from .core.autonomous_core import AutonomousCore
+from .utils.logger import setup_logging
+from .utils.safety import SafetyChecker
+from .utils.performance import PerformanceMonitor
 
 class AutonomousRunner:
     """
