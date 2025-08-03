@@ -2,7 +2,6 @@ import json
 import logging
 import sqlite3
 import asyncio
-import websockets
 import threading
 from typing import Dict, List, Any, Optional, Callable
 from datetime import datetime, timedelta
@@ -11,6 +10,14 @@ from dataclasses import dataclass, asdict
 from enum import Enum
 import yaml
 import subprocess
+
+# Optional websockets import
+try:
+    import websockets
+    WEBSOCKETS_AVAILABLE = True
+except ImportError:
+    WEBSOCKETS_AVAILABLE = False
+    websockets = None
 
 from ..config.models import Config
 from .memory_system import MemorySystem
@@ -98,7 +105,12 @@ class JournalingSystem:
         
         # Initialize systems
         self._initialize_database()
-        self._start_websocket_server()
+        
+        # Start WebSocket server only if websockets is available
+        if WEBSOCKETS_AVAILABLE:
+            self._start_websocket_server()
+        else:
+            self.logger.info("WebSocket server disabled - websockets module not available")
         
         self.logger.info("Journaling System initialized")
     
@@ -146,6 +158,10 @@ class JournalingSystem:
     
     def _start_websocket_server(self):
         """Start WebSocket server for real-time communication"""
+        if not WEBSOCKETS_AVAILABLE:
+            self.logger.debug("Cannot start WebSocket server - websockets module not available")
+            return
+            
         def run_server():
             try:
                 loop = asyncio.new_event_loop()

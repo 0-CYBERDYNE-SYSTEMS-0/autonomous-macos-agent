@@ -40,6 +40,7 @@ dependencies = [
     "sqlalchemy>=2.0.0",
     "aiohttp>=3.8.6",
     "typing-extensions>=4.8.0",
+    "websockets>=11.0.0",
     # macOS specific
     "pyautogui>=0.9.54",
     "pynput>=1.7.6", 
