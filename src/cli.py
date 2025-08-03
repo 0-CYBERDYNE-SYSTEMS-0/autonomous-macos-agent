@@ -6,6 +6,12 @@ import logging
 from pathlib import Path
 from typing import Optional, Dict, Any
 
+# Add src directory to path for direct execution
+if __name__ == '__main__':
+    src_path = str(Path(__file__).parent)
+    if src_path not in sys.path:
+        sys.path.insert(0, src_path)
+
 import click
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, MofNCompleteColumn
@@ -14,9 +20,15 @@ from rich.panel import Panel
 from rich.prompt import Prompt
 from rich.logging import RichHandler
 
-from .config import ConfigManager
-from .core.orchestrator import Orchestrator
-from .autonomous_runner import AutonomousRunner
+# Try relative imports first, fall back to absolute imports
+try:
+    from .config import ConfigManager
+    from .core.orchestrator import Orchestrator
+    from .autonomous_runner import AutonomousRunner
+except ImportError:
+    from config import ConfigManager
+    from core.orchestrator import Orchestrator
+    from autonomous_runner import AutonomousRunner
 
 # Initialize Rich console
 console = Console()
@@ -41,7 +53,8 @@ def cli():
 @click.option('--config', '-c', help='Path to configuration file', default='config.yaml')
 @click.option('--daemon', '-d', is_flag=True, help='Run as background daemon')
 @click.option('--verbose', '-v', is_flag=True, help='Enable verbose output')
-def autonomous(config, daemon, verbose):
+@click.option('--qwen3-coder', is_flag=True, help='Use Qwen3-Coder model via Ollama')
+def autonomous(config, daemon, verbose, qwen3_coder):
     """Run the agent in fully autonomous mode"""
     
     console.print("\n🤖 [bold cyan]AUTONOMOUS MODE[/bold cyan]")
@@ -57,7 +70,7 @@ def autonomous(config, daemon, verbose):
     
     try:
         # Create and run autonomous agent
-        runner = AutonomousRunner(config_path=config)
+        runner = AutonomousRunner(config_path=config, use_qwen3_coder=qwen3_coder)
         
         if daemon:
             console.print("[green]Starting autonomous agent as daemon...[/green]")

@@ -15,11 +15,19 @@ from typing import Optional
 # Add src directory to path
 sys.path.insert(0, str(Path(__file__).parent))
 
-from .config import ConfigManager
-from .core.autonomous_core import AutonomousCore
-from .utils.logger import setup_logging
-from .utils.safety import SafetyChecker
-from .utils.performance import PerformanceMonitor
+# Try relative imports first, fall back to absolute imports
+try:
+    from .config import ConfigManager
+    from .core.autonomous_core import AutonomousCore
+    from .utils.logger import setup_logging
+    from .utils.safety import SafetyChecker
+    from .utils.performance import PerformanceMonitor
+except ImportError:
+    from config import ConfigManager
+    from core.autonomous_core import AutonomousCore
+    from utils.logger import setup_logging
+    from utils.safety import SafetyChecker
+    from utils.performance import PerformanceMonitor
 
 class AutonomousRunner:
     """
@@ -27,8 +35,9 @@ class AutonomousRunner:
     This class handles the startup, monitoring, and lifecycle of the autonomous agent.
     """
     
-    def __init__(self, config_path: str = "config.yaml"):
+    def __init__(self, config_path: str = "config.yaml", use_qwen3_coder: bool = False):
         self.config_path = config_path
+        self.use_qwen3_coder = use_qwen3_coder
         self.autonomous_core = None
         self.performance_monitor = None
         self.running = False
@@ -65,6 +74,10 @@ class AutonomousRunner:
             # Initialize performance monitoring
             self.performance_monitor = PerformanceMonitor()
             self.performance_monitor.start_monitoring()
+            
+            # Override config for Qwen3-Coder if requested
+            if self.use_qwen3_coder:
+                self._configure_qwen3_coder(config)
             
             # Initialize autonomous core
             self.autonomous_core = AutonomousCore(config)
@@ -191,6 +204,28 @@ class AutonomousRunner:
             self.logger.info("✅ Autonomous Agent shutdown complete")
         else:
             print("✅ Autonomous Agent shutdown complete")
+    
+    def _configure_qwen3_coder(self, config):
+        """Configure the system to use Qwen3-Coder via Ollama"""
+        self.logger.info("🔧 Configuring Qwen3-Coder profile...")
+        
+        # Update existing Ollama provider config for Qwen3-Coder
+        if hasattr(config.llm, 'providers') and 'ollama' in config.llm.providers:
+            ollama_config = config.llm.providers['ollama']
+            
+            # Configure Qwen3-Coder settings
+            ollama_config.enabled = True
+            ollama_config.model = "qwen3-coder:latest"  # Plain model name like working config
+            ollama_config.api_base = "http://100.72.41.118:11434"  # Remote endpoint
+            ollama_config.api_key = None  # Unset like working config
+            
+            # Set as default provider
+            config.llm.default_provider = "ollama"
+            
+            self.logger.info("✅ Qwen3-Coder profile configured")
+        else:
+            self.logger.error("Ollama provider not found in configuration")
+            raise ValueError("Ollama provider not configured in config.yaml")
 
 def main():
     """Main entry point for autonomous operation"""
