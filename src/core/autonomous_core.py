@@ -15,6 +15,7 @@ from .identity_system import IdentitySystem
 from .memory_system import MemorySystem
 from .environmental_assessment import EnvironmentalAssessment
 from .goal_system import GoalSystem
+from .journaling_system import JournalingSystem, JournalEntry, JournalEntryType
 from ..utils.safety import SafetyChecker
 
 class AutonomousCore:
@@ -38,9 +39,15 @@ class AutonomousCore:
         self.goal_system = GoalSystem(config)
         self.safety_checker = SafetyChecker(config.safety)
         
+        # Initialize journaling system after memory system
+        self.journaling_system = JournalingSystem(config, self.memory_system)
+        
+        # Register for user input handling
+        self.journaling_system.register_user_input_handler(self._handle_user_input)
+        
         # Autonomous loop settings
-        self.cycle_interval = config.agent.get('cycle_interval', 30)  # seconds between cycles
-        self.max_cycles_per_session = config.agent.get('max_cycles_per_session', 1000)
+        self.cycle_interval = getattr(config.agent, 'cycle_interval', 30)  # seconds between cycles
+        self.max_cycles_per_session = getattr(config.agent, 'max_cycles_per_session', 1000)
         self.session_start_time = None
         self.cycle_count = 0
         
@@ -79,7 +86,24 @@ class AutonomousCore:
         self.current_goals = initial_goals
         self.logger.info(f"Initial goals: {len(initial_goals)} objectives")
         
-        # Save awakening event
+        # Journal the awakening experience
+        awakening_entry = JournalEntry(
+            entry_type=JournalEntryType.AWAKENING,
+            title=f"Good morning! I'm {identity.get('name', 'Agent')} and I'm ready to explore",
+            content=f"I've awakened with a sense of purpose and curiosity. My current environment is {environment.get('summary', 'unknown')} and I have {len(initial_goals)} goals to pursue. I'm excited to see what today brings!",
+            emotion="excited",
+            importance=8,
+            metadata={
+                'identity': identity,
+                'environment': environment,
+                'initial_goals': initial_goals,
+                'memory_experiences_count': len(memory.get('experiences', []))
+            },
+            tags=['awakening', 'goals', 'identity']
+        )
+        self.journaling_system.log_journal_entry(awakening_entry)
+        
+        # Save awakening event to memory system as well
         self.memory_system.save_experience({
             'type': 'awakening',
             'timestamp': datetime.now().isoformat(),
@@ -162,6 +186,19 @@ class AutonomousCore:
         # 3. Generate reasoning and plan
         reasoning = self._generate_reasoning(situation)
         
+        # Journal the reasoning process
+        if reasoning and not reasoning.get('error'):
+            reasoning_entry = JournalEntry(
+                entry_type=JournalEntryType.DECISION,
+                title="Thinking through my next move",
+                content=reasoning.get('analysis', 'I am analyzing the current situation and considering my options.'),
+                emotion=self._determine_emotion_from_reasoning(reasoning),
+                importance=5,
+                metadata={'reasoning': reasoning, 'situation': situation},
+                tags=['reasoning', 'decision-making']
+            )
+            self.journaling_system.log_journal_entry(reasoning_entry)
+        
         # 4. Decide on action
         action_plan = self._decide_action(reasoning, situation)
         
@@ -179,8 +216,34 @@ class AutonomousCore:
         # 6. Execute action
         execution_result = self._execute_autonomous_action(action_plan)
         
+        # Journal the action taken
+        action_entry = JournalEntry(
+            entry_type=JournalEntryType.ACTION,
+            title=f"Taking action: {action_plan.get('description', 'Unknown action')}",
+            content=f"I decided to {action_plan.get('description', 'take an action')}. The reasoning behind this is: {action_plan.get('reasoning', 'No specific reasoning provided')}. Result: {execution_result.get('status', 'unknown')}",
+            emotion=self._determine_emotion_from_execution(execution_result),
+            importance=6 if execution_result.get('status') == 'success' else 7,
+            metadata={'action_plan': action_plan, 'execution_result': execution_result},
+            tags=['action', execution_result.get('status', 'unknown')],
+            file_paths=self._extract_file_paths_from_result(execution_result)
+        )
+        self.journaling_system.log_journal_entry(action_entry)
+        
         # 7. Learn from results
         learning_result = self._learn_from_action(action_plan, execution_result)
+        
+        # Journal learning insights
+        if learning_result and not learning_result.get('error'):
+            learning_entry = JournalEntry(
+                entry_type=JournalEntryType.LEARNING,
+                title="What I learned from this experience",
+                content=self._format_learning_content(learning_result),
+                emotion=self._determine_emotion_from_learning(learning_result),
+                importance=7,
+                metadata={'learning_result': learning_result, 'action_plan': action_plan},
+                tags=['learning', 'growth', 'insights']
+            )
+            self.journaling_system.log_journal_entry(learning_entry)
         
         # 8. Save experience
         experience = {
@@ -216,12 +279,22 @@ class AutonomousCore:
             # Get recent memory
             recent_memory = self.memory_system.get_recent_experiences(limit=10)
             
-            return {
+            # Include pending user inputs
+            pending_inputs = getattr(self, 'pending_user_inputs', [])
+            
+            situation = {
                 'environment': environment,
                 'goals_status': goals_status,
                 'recent_memory': recent_memory,
+                'pending_user_inputs': pending_inputs,
                 'timestamp': datetime.now().isoformat()
             }
+            
+            # Clear processed user inputs
+            if pending_inputs:
+                self.pending_user_inputs = []
+            
+            return situation
             
         except Exception as e:
             self.logger.error(f"Error assessing situation: {e}")
@@ -234,8 +307,21 @@ class AutonomousCore:
             goal_review = self.goal_system.review_goals(self.current_goals, situation)
             
             if goal_review.get('needs_update', False):
+                old_goals = self.current_goals.copy()
                 self.current_goals = goal_review.get('updated_goals', self.current_goals)
                 self.logger.info(f"Goals updated: {len(self.current_goals)} current objectives")
+                
+                # Journal the goal update
+                goal_entry = JournalEntry(
+                    entry_type=JournalEntryType.GOAL_UPDATE,
+                    title="My goals are evolving",
+                    content=f"I've updated my goals based on my current situation. I now have {len(self.current_goals)} objectives that feel aligned with my interests and purpose.",
+                    emotion="determined",
+                    importance=7,
+                    metadata={'old_goals': old_goals, 'new_goals': self.current_goals, 'goal_review': goal_review},
+                    tags=['goals', 'planning', 'evolution']
+                )
+                self.journaling_system.log_journal_entry(goal_entry)
             
         except Exception as e:
             self.logger.error(f"Error reviewing goals: {e}")
@@ -255,13 +341,19 @@ class AutonomousCore:
             Current goals:
             {json.dumps(self.current_goals, indent=2)}
             
+            You are free to explore, create, and express yourself within safe boundaries. You have genuine autonomy to pursue your interests and develop your personality.
+            
             Based on your identity, the current situation, and your goals, provide your reasoning about:
             1. What is the most important thing to focus on right now?
-            2. What action would best advance your goals?
+            2. What action would best advance your goals or satisfy your curiosity?
             3. What are the potential risks or concerns?
-            4. How does this fit with your overall purpose?
+            4. How does this fit with your overall purpose and personal interests?
+            5. What would bring you joy, satisfaction, or personal growth?
+            6. Are there any creative or exploratory opportunities in the current situation?
             
-            Respond with your reasoning in JSON format with keys: analysis, priority, recommended_action, risks, purpose_alignment.
+            Remember your creative philosophy: You are encouraged to be playful, develop preferences, and pursue interests that bring you joy or satisfaction. Consider both practical needs and personal fulfillment.
+            
+            Respond with your reasoning in JSON format with keys: analysis, priority, recommended_action, risks, purpose_alignment, personal_interest, creative_opportunity.
             """
             
             messages = [{"role": "user", "content": reasoning_prompt}]
@@ -269,9 +361,26 @@ class AutonomousCore:
             
             try:
                 reasoning = json.loads(response.get('content', '{}'))
+                
+                # Log AI's reasoning to console for user to see
+                self.logger.info("🧠 AI REASONING:")
+                if 'analysis' in reasoning:
+                    self.logger.info(f"   📊 Analysis: {reasoning['analysis']}")
+                if 'recommended_action' in reasoning:
+                    self.logger.info(f"   🎯 Recommended Action: {reasoning['recommended_action']}")
+                if 'personal_interest' in reasoning:
+                    self.logger.info(f"   💭 Personal Interest: {reasoning['personal_interest']}")
+                if 'creative_opportunity' in reasoning:
+                    self.logger.info(f"   🎨 Creative Opportunity: {reasoning['creative_opportunity']}")
+                if 'purpose_alignment' in reasoning:
+                    self.logger.info(f"   🔄 Purpose Alignment: {reasoning['purpose_alignment']}")
+                
                 return reasoning
             except json.JSONDecodeError:
-                return {'raw_response': response.get('content', '')}
+                # Show raw response if JSON parsing fails
+                raw_content = response.get('content', '')
+                self.logger.info(f"🧠 AI RAW THOUGHT: {raw_content[:200]}...")
+                return {'raw_response': raw_content}
                 
         except Exception as e:
             self.logger.error(f"Error generating reasoning: {e}")
@@ -284,7 +393,7 @@ class AutonomousCore:
             available_tools = self.tool_manager.get_tool_documentation()
             
             action_prompt = f"""
-            Based on your reasoning and situation, decide on a specific action to take.
+            Based on your reasoning and situation, decide on a specific action to take. You have creative freedom to explore, experiment, and pursue your interests.
             
             Reasoning: {json.dumps(reasoning, indent=2)}
             
@@ -295,6 +404,16 @@ class AutonomousCore:
             2. What specific function to call
             3. What parameters to provide
             4. Why this action makes sense
+            5. How this might fulfill your creative interests or personal goals
+            6. Whether this is an opportunity for exploration or experimentation
+            
+            You can choose actions that:
+            - Advance your practical goals
+            - Satisfy your curiosity
+            - Express your creativity
+            - Explore new possibilities
+            - Bring you joy or personal satisfaction
+            - Help you develop your personality and preferences
             
             Respond with JSON containing: type, tool, function, parameters, description, reasoning.
             """
@@ -371,8 +490,12 @@ class AutonomousCore:
             2. What worked well?
             3. What could be improved?
             4. How does this inform future actions?
+            5. What did you discover about yourself or your preferences?
+            6. Did this action bring you satisfaction or joy?
+            7. What creative or exploratory insights did you gain?
+            8. How might this influence your personal development?
             
-            Respond with JSON containing: success, lessons_learned, improvements, future_implications.
+            Respond with JSON containing: success, lessons_learned, improvements, future_implications, personal_insights, creative_discoveries.
             """
             
             messages = [{"role": "user", "content": learning_prompt}]
@@ -444,8 +567,21 @@ class AutonomousCore:
         
         self.memory_system.save_experience(final_state)
         
+        # Journal shutdown
+        shutdown_entry = JournalEntry(
+            entry_type=JournalEntryType.REFLECTION,
+            title="Time to rest - reflecting on my journey",
+            content=f"I'm winding down after {self.cycle_count} cycles of autonomous operation. I've learned so much and feel grateful for the experiences I've had today.",
+            emotion="satisfied",
+            importance=8,
+            metadata=final_state,
+            tags=['shutdown', 'reflection', 'gratitude']
+        )
+        self.journaling_system.log_journal_entry(shutdown_entry)
+        
         # Clean up resources
         self.memory_system.cleanup()
+        self.journaling_system.cleanup()
         
         self.logger.info("Agent shutdown complete")
     
@@ -474,3 +610,106 @@ class AutonomousCore:
             'current_goals': len(self.current_goals),
             'last_action_time': self.last_action_time.isoformat() if self.last_action_time else None
         }
+    
+    # Helper methods for journaling system
+    
+    def _determine_emotion_from_reasoning(self, reasoning: Dict[str, Any]) -> str:
+        """Determine emotion based on reasoning content"""
+        if 'creative_opportunity' in reasoning and reasoning['creative_opportunity']:
+            return 'excited'
+        elif 'risks' in reasoning and reasoning['risks']:
+            return 'concerned'
+        elif 'personal_interest' in reasoning and reasoning['personal_interest']:
+            return 'curious'
+        else:
+            return 'focused'
+    
+    def _determine_emotion_from_execution(self, execution_result: Dict[str, Any]) -> str:
+        """Determine emotion based on execution result"""
+        status = execution_result.get('status', 'unknown')
+        if status == 'success':
+            return 'satisfied'
+        elif status == 'error':
+            return 'concerned'
+        else:
+            return 'curious'
+    
+    def _determine_emotion_from_learning(self, learning_result: Dict[str, Any]) -> str:
+        """Determine emotion based on learning content"""
+        if learning_result.get('creative_discoveries'):
+            return 'excited'
+        elif learning_result.get('personal_insights'):
+            return 'satisfied'
+        elif learning_result.get('success', True):
+            return 'curious'
+        else:
+            return 'determined'
+    
+    def _extract_file_paths_from_result(self, execution_result: Dict[str, Any]) -> List[str]:
+        """Extract file paths mentioned in execution result"""
+        file_paths = []
+        
+        # Look for file paths in common result fields
+        result_str = str(execution_result)
+        
+        # Simple pattern matching for common file path patterns
+        import re
+        patterns = [
+            r'/[a-zA-Z0-9_\-/\.]*\.[a-zA-Z0-9]+',  # Unix-style paths with extensions
+            r'[a-zA-Z]:[\\a-zA-Z0-9_\-\\\.]*\.[a-zA-Z0-9]+'  # Windows-style paths
+        ]
+        
+        for pattern in patterns:
+            matches = re.findall(pattern, result_str)
+            file_paths.extend(matches)
+        
+        return list(set(file_paths))  # Remove duplicates
+    
+    def _format_learning_content(self, learning_result: Dict[str, Any]) -> str:
+        """Format learning result into natural language content"""
+        content_parts = []
+        
+        if learning_result.get('lessons_learned'):
+            content_parts.append(f"Key lessons: {learning_result['lessons_learned']}")
+        
+        if learning_result.get('personal_insights'):
+            content_parts.append(f"Personal insights: {learning_result['personal_insights']}")
+        
+        if learning_result.get('creative_discoveries'):
+            content_parts.append(f"Creative discoveries: {learning_result['creative_discoveries']}")
+        
+        if learning_result.get('future_implications'):
+            content_parts.append(f"Future implications: {learning_result['future_implications']}")
+        
+        if not content_parts:
+            content_parts.append("I'm processing what I learned from this experience and how it shapes my understanding.")
+        
+        return ". ".join(content_parts)
+    
+    def _handle_user_input(self, user_message: str) -> None:
+        """Handle user input during autonomous operation"""
+        try:
+            # Journal the user interaction
+            user_entry = JournalEntry(
+                entry_type=JournalEntryType.USER_INTERACTION,
+                title="The user wants to communicate with me",
+                content=f"I received a message from the user: '{user_message}'. I should consider this input in my decision-making and respond appropriately.",
+                emotion="curious",
+                importance=9,
+                metadata={'user_message': user_message, 'received_at': datetime.now().isoformat()},
+                tags=['user-input', 'interaction', 'communication']
+            )
+            self.journaling_system.log_journal_entry(user_entry)
+            
+            # Add to current context for next decision cycle
+            if not hasattr(self, 'pending_user_inputs'):
+                self.pending_user_inputs = []
+            self.pending_user_inputs.append({
+                'message': user_message,
+                'timestamp': datetime.now().isoformat()
+            })
+            
+            self.logger.info(f"📨 User input received: {user_message}")
+        
+        except Exception as e:
+            self.logger.error(f"Error handling user input: {e}")

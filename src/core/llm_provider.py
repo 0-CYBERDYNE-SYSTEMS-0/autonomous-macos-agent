@@ -11,6 +11,7 @@ class LLMProvider:
         self.logger = logging.getLogger(__name__)
         self.router = None
         self._setup_router()
+        self._log_configuration()
     
     def _setup_router(self):
         """Set up LiteLLM router with all enabled providers"""
@@ -200,3 +201,39 @@ class LLMProvider:
                 results[provider_name] = False
         
         return results
+    
+    def _log_configuration(self) -> None:
+        """Log current LLM provider configuration for debugging"""
+        self.logger.info("=== LLM Provider Configuration ===")
+        self.logger.info(f"Default provider: {self.config.llm.default_provider}")
+        self.logger.info(f"Fallback providers: {self.config.llm.fallback_providers}")
+        
+        enabled_providers = self.get_available_providers()
+        self.logger.info(f"Enabled providers: {enabled_providers}")
+        
+        for provider_name in enabled_providers:
+            provider_config = self.config.llm.providers[provider_name]
+            api_key_status = "SET" if provider_config.get_api_key() else "NOT SET"
+            self.logger.info(f"  {provider_name}: {provider_config.model} (API key: {api_key_status})")
+            if provider_config.api_base:
+                self.logger.info(f"    API base: {provider_config.api_base}")
+        
+        self.logger.info("=== End Configuration ===")
+    
+    def get_model_info(self) -> Dict[str, Any]:
+        """Get detailed information about configured models"""
+        info = {
+            "default_provider": self.config.llm.default_provider,
+            "fallback_providers": self.config.llm.fallback_providers,
+            "providers": {}
+        }
+        
+        for provider_name, provider_config in self.config.llm.providers.items():
+            info["providers"][provider_name] = {
+                "enabled": provider_config.enabled,
+                "model": provider_config.model,
+                "api_base": provider_config.api_base,
+                "has_api_key": bool(provider_config.get_api_key())
+            }
+        
+        return info

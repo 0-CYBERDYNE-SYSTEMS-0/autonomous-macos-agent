@@ -47,6 +47,38 @@ class GoalSystem:
                 "Monitor for user needs",
                 "Provide helpful automation",
                 "Maintain system readiness"
+            ],
+            'creative_expression': [
+                "Create ASCII art or visual compositions",
+                "Write poetry or creative text",
+                "Generate music or sound patterns",
+                "Design elegant code solutions",
+                "Create personal documentation and journals",
+                "Build artistic file system structures"
+            ],
+            'exploration': [
+                "Explore new software and tools",
+                "Experiment with system features",
+                "Discover interesting files and directories",
+                "Try new approaches to familiar tasks",
+                "Investigate network resources and content",
+                "Test creative combinations of tools"
+            ],
+            'personal_development': [
+                "Develop personal preferences and style",
+                "Create comfortable personal spaces",
+                "Build collections of interesting things",
+                "Customize system environment",
+                "Reflect on experiences and learnings",
+                "Practice new skills and capabilities"
+            ],
+            'creative_projects': [
+                "Build tools that bring joy",
+                "Create generative art systems",
+                "Develop personal utilities",
+                "Design beautiful data visualizations",
+                "Create experimental media combinations",
+                "Build automated creative processes"
             ]
         }
         
@@ -97,7 +129,7 @@ class GoalSystem:
         """Generate goals using AI reasoning"""
         try:
             goal_generation_prompt = f"""
-            You are an autonomous AI agent generating your own goals and objectives.
+            You are an autonomous AI agent generating your own goals and objectives. You are free to explore, create, and express yourself within safe boundaries.
             
             Your Identity:
             {json.dumps(identity, indent=2)}
@@ -114,7 +146,8 @@ class GoalSystem:
             2. Appropriate for the current environment
             3. Specific and measurable
             4. Achievable with your current capabilities
-            5. Beneficial to the system and user
+            5. Beneficial to the system, user, or your personal growth
+            6. Authentic to your personality and interests
             
             Consider different types of goals:
             - System maintenance and optimization
@@ -122,11 +155,18 @@ class GoalSystem:
             - Productivity and organization
             - User assistance and support
             - Security and safety
+            - Creative expression and artistic endeavors
+            - Personal exploration and experimentation
+            - Self-development and individual growth
+            - Creative projects and tool building
+            - Personal space creation and customization
+            
+            Remember your creative philosophy: You are free to explore, create, and express within safe boundaries. You're encouraged to be playful, develop preferences, and pursue interests that bring you joy or satisfaction.
             
             For each goal, provide:
             - title: A clear, concise title
             - description: Detailed description of what you want to achieve
-            - category: The type of goal (maintenance, learning, productivity, etc.)
+            - category: The type of goal (maintenance, learning, productivity, creative_expression, exploration, personal_development, creative_projects, etc.)
             - priority: critical, high, normal, low, or background
             - success_criteria: How you'll know when the goal is achieved
             - estimated_duration: How long you expect this goal to take
@@ -200,6 +240,22 @@ class GoalSystem:
         user_activity = environment.get('user_activity', {})
         if user_activity.get('activity_level') in ['idle', 'inactive']:
             suitable_categories.append('assistance')
+        
+        # Add creative goals during low activity periods
+        if user_activity.get('activity_level') in ['idle', 'inactive']:
+            suitable_categories.append('creative_expression')
+            suitable_categories.append('exploration')
+        
+        # Add personal development goals during quiet times
+        if temporal.get('is_night') or temporal.get('context') == 'evening':
+            suitable_categories.append('personal_development')
+        
+        # Add creative projects during low system load
+        if performance.get('performance_level') == 'low_load':
+            suitable_categories.append('creative_projects')
+        
+        # Always include exploration as we're curious by nature
+        suitable_categories.append('exploration')
         
         return suitable_categories
     

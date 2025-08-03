@@ -1,0 +1,775 @@
+import json
+import logging
+import sqlite3
+import asyncio
+import websockets
+import threading
+from typing import Dict, List, Any, Optional, Callable
+from datetime import datetime, timedelta
+from pathlib import Path
+from dataclasses import dataclass, asdict
+from enum import Enum
+import yaml
+import subprocess
+
+from ..config.models import Config
+from .memory_system import MemorySystem
+
+
+class JournalEntryType(Enum):
+    """Types of journal entries"""
+    AWAKENING = "awakening"
+    DECISION = "decision"
+    ACTION = "action"
+    LEARNING = "learning"
+    REFLECTION = "reflection"
+    EXCITEMENT = "excitement"
+    CONCERN = "concern"
+    DISCOVERY = "discovery"
+    GOAL_UPDATE = "goal_update"
+    USER_INTERACTION = "user_interaction"
+
+
+@dataclass
+class JournalEntry:
+    """A structured journal entry"""
+    id: Optional[str] = None
+    timestamp: str = ""
+    entry_type: JournalEntryType = JournalEntryType.REFLECTION
+    title: str = ""
+    content: str = ""
+    metadata: Dict[str, Any] = None
+    emotion: Optional[str] = None
+    importance: int = 1  # 1-10 scale
+    tags: List[str] = None
+    file_paths: List[str] = None
+    urls: List[str] = None
+    deliverables: List[str] = None
+    user_feedback: Optional[str] = None
+    
+    def __post_init__(self):
+        if self.metadata is None:
+            self.metadata = {}
+        if self.tags is None:
+            self.tags = []
+        if self.file_paths is None:
+            self.file_paths = []
+        if self.urls is None:
+            self.urls = []
+        if self.deliverables is None:
+            self.deliverables = []
+        if not self.timestamp:
+            self.timestamp = datetime.now().isoformat()
+        if not self.id:
+            self.id = f"{self.entry_type.value}_{int(datetime.now().timestamp() * 1000)}"
+
+
+class JournalingSystem:
+    """
+    Comprehensive journaling and feedback system for the autonomous agent.
+    Provides natural language logging, user interface, and interactive feedback.
+    """
+    
+    def __init__(self, config: Config, memory_system: MemorySystem):
+        self.config = config
+        self.memory_system = memory_system
+        self.logger = logging.getLogger(__name__)
+        
+        # Setup data directories
+        self.data_dir = Path("data/journal")
+        self.data_dir.mkdir(parents=True, exist_ok=True)
+        
+        # Database for journal entries
+        self.journal_db = self.data_dir / "journal.db"
+        
+        # File-based logging
+        self.journal_file = self.data_dir / "agent_journal.yaml"
+        self.daily_log_dir = self.data_dir / "daily_logs"
+        self.daily_log_dir.mkdir(exist_ok=True)
+        
+        # WebSocket server for real-time communication
+        self.websocket_port = getattr(config.agent, 'websocket_port', 8765)
+        self.websocket_server = None
+        self.connected_clients = set()
+        
+        # Message queue for user interactions
+        self.message_queue = asyncio.Queue()
+        self.user_input_handlers: List[Callable] = []
+        
+        # Initialize systems
+        self._initialize_database()
+        self._start_websocket_server()
+        
+        self.logger.info("Journaling System initialized")
+    
+    def _initialize_database(self):
+        """Initialize SQLite database for journal entries"""
+        try:
+            with sqlite3.connect(self.journal_db) as conn:
+                conn.execute('''
+                    CREATE TABLE IF NOT EXISTS journal_entries (
+                        id TEXT PRIMARY KEY,
+                        timestamp TEXT NOT NULL,
+                        entry_type TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        content TEXT NOT NULL,
+                        metadata TEXT,
+                        emotion TEXT,
+                        importance INTEGER DEFAULT 1,
+                        tags TEXT,
+                        file_paths TEXT,
+                        urls TEXT,
+                        deliverables TEXT,
+                        user_feedback TEXT,
+                        created_at TEXT NOT NULL
+                    )
+                ''')
+                
+                conn.execute('''
+                    CREATE INDEX IF NOT EXISTS idx_journal_timestamp 
+                    ON journal_entries(timestamp)
+                ''')
+                
+                conn.execute('''
+                    CREATE INDEX IF NOT EXISTS idx_journal_type 
+                    ON journal_entries(entry_type)
+                ''')
+                
+                conn.execute('''
+                    CREATE INDEX IF NOT EXISTS idx_journal_importance 
+                    ON journal_entries(importance)
+                ''')
+        
+        except Exception as e:
+            self.logger.error(f"Failed to initialize journal database: {e}")
+            raise
+    
+    def _start_websocket_server(self):
+        """Start WebSocket server for real-time communication"""
+        def run_server():
+            try:
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+                
+                async def handle_client(websocket, path):
+                    self.connected_clients.add(websocket)
+                    self.logger.info(f"Client connected: {websocket.remote_address}")
+                    
+                    try:
+                        await websocket.send(json.dumps({
+                            'type': 'connection_established',
+                            'message': 'Connected to autonomous agent',
+                            'timestamp': datetime.now().isoformat()
+                        }))
+                        
+                        async for message in websocket:
+                            try:
+                                data = json.loads(message)
+                                await self._handle_websocket_message(websocket, data)
+                            except json.JSONDecodeError:
+                                await websocket.send(json.dumps({
+                                    'type': 'error',
+                                    'message': 'Invalid JSON format'
+                                }))
+                    
+                    except websockets.exceptions.ConnectionClosed:
+                        pass
+                    finally:
+                        self.connected_clients.discard(websocket)
+                        self.logger.info(f"Client disconnected: {websocket.remote_address}")
+                
+                async def start_server():
+                    server = await websockets.serve(
+                        handle_client, "localhost", self.websocket_port
+                    )
+                    self.logger.info(f"WebSocket server started on port {self.websocket_port}")
+                    await server.wait_closed()
+                
+                loop.run_until_complete(start_server())
+                
+            except Exception as e:
+                self.logger.debug(f"WebSocket server could not start: {e}")
+        
+        # Start server in separate thread
+        try:
+            server_thread = threading.Thread(target=run_server, daemon=True)
+            server_thread.start()
+        except Exception as e:
+            self.logger.debug(f"Could not start WebSocket server thread: {e}")
+    
+    async def _handle_websocket_message(self, websocket, data: Dict[str, Any]):
+        """Handle incoming WebSocket messages"""
+        try:
+            message_type = data.get('type', 'unknown')
+            
+            if message_type == 'user_input':
+                # Handle user input during autonomous operation
+                user_message = data.get('message', '')
+                await self.message_queue.put({
+                    'type': 'user_input',
+                    'message': user_message,
+                    'timestamp': datetime.now().isoformat(),
+                    'websocket': websocket
+                })
+                
+                # Notify input handlers
+                for handler in self.user_input_handlers:
+                    try:
+                        handler(user_message)
+                    except Exception as e:
+                        self.logger.error(f"Error in user input handler: {e}")
+            
+            elif message_type == 'get_recent_entries':
+                # Send recent journal entries
+                limit = data.get('limit', 20)
+                entries = self.get_recent_entries(limit)
+                await websocket.send(json.dumps({
+                    'type': 'journal_entries',
+                    'entries': [asdict(entry) for entry in entries]
+                }))
+            
+            elif message_type == 'pause_agent':
+                # Handle pause request
+                await self.message_queue.put({
+                    'type': 'control',
+                    'action': 'pause',
+                    'timestamp': datetime.now().isoformat()
+                })
+            
+            elif message_type == 'resume_agent':
+                # Handle resume request
+                await self.message_queue.put({
+                    'type': 'control',
+                    'action': 'resume',
+                    'timestamp': datetime.now().isoformat()
+                })
+            
+        except Exception as e:
+            self.logger.error(f"Error handling WebSocket message: {e}")
+            await websocket.send(json.dumps({
+                'type': 'error',
+                'message': f'Error processing message: {str(e)}'
+            }))
+    
+    def log_journal_entry(self, entry: JournalEntry) -> bool:
+        """Log a journal entry to all output channels"""
+        try:
+            # Save to database
+            self._save_to_database(entry)
+            
+            # Save to YAML file
+            self._save_to_yaml_log(entry)
+            
+            # Send to Notes app (macOS integration)
+            self._save_to_notes_app(entry)
+            
+            # Send real-time update to connected clients
+            self._broadcast_to_websockets(entry)
+            
+            # Show system notification for important entries
+            if entry.importance >= 7:
+                self._show_system_notification(entry)
+            
+            # Log to console
+            self._log_to_console(entry)
+            
+            return True
+            
+        except Exception as e:
+            self.logger.error(f"Failed to log journal entry: {e}")
+            return False
+    
+    def _save_to_database(self, entry: JournalEntry):
+        """Save journal entry to SQLite database"""
+        with sqlite3.connect(self.journal_db) as conn:
+            conn.execute('''
+                INSERT OR REPLACE INTO journal_entries
+                (id, timestamp, entry_type, title, content, metadata, emotion, importance, 
+                 tags, file_paths, urls, deliverables, user_feedback, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ''', (
+                entry.id,
+                entry.timestamp,
+                entry.entry_type.value,
+                entry.title,
+                entry.content,
+                json.dumps(entry.metadata),
+                entry.emotion,
+                entry.importance,
+                json.dumps(entry.tags),
+                json.dumps(entry.file_paths),
+                json.dumps(entry.urls),
+                json.dumps(entry.deliverables),
+                entry.user_feedback,
+                datetime.now().isoformat()
+            ))
+    
+    def _save_to_yaml_log(self, entry: JournalEntry):
+        """Save journal entry to YAML file"""
+        try:
+            # Load existing entries
+            entries = []
+            if self.journal_file.exists():
+                with open(self.journal_file, 'r') as f:
+                    data = yaml.safe_load(f) or {}
+                    entries = data.get('entries', [])
+            
+            # Convert entry to dict with proper enum handling
+            entry_dict = asdict(entry)
+            entry_dict['entry_type'] = entry.entry_type.value  # Convert enum to string
+            entries.append(entry_dict)
+            
+            # Keep only recent entries in main file (last 100)
+            if len(entries) > 100:
+                entries = entries[-100:]
+            
+            # Save to main file
+            with open(self.journal_file, 'w') as f:
+                yaml.dump({'entries': entries}, f, default_flow_style=False)
+            
+            # Also save to daily log
+            today = datetime.now().strftime('%Y-%m-%d')
+            daily_file = self.daily_log_dir / f"{today}.yaml"
+            
+            daily_entries = []
+            if daily_file.exists():
+                with open(daily_file, 'r') as f:
+                    data = yaml.safe_load(f) or {}
+                    daily_entries = data.get('entries', [])
+            
+            # Convert entry to dict with proper enum handling  
+            daily_entry_dict = asdict(entry)
+            daily_entry_dict['entry_type'] = entry.entry_type.value  # Convert enum to string
+            daily_entries.append(daily_entry_dict)
+            
+            with open(daily_file, 'w') as f:
+                yaml.dump({'entries': daily_entries}, f, default_flow_style=False)
+                
+        except Exception as e:
+            self.logger.error(f"Error saving to YAML log: {e}")
+    
+    def _save_to_notes_app(self, entry: JournalEntry):
+        """Save journal entry to macOS Notes app"""
+        try:
+            note_title = f"Agent Journal - {entry.entry_type.value.title()}"
+            note_content = f"""
+{entry.title}
+{'-' * len(entry.title)}
+
+Time: {entry.timestamp}
+Type: {entry.entry_type.value}
+Emotion: {entry.emotion or 'neutral'}
+Importance: {entry.importance}/10
+
+{entry.content}
+
+{f'Tags: {", ".join(entry.tags)}' if entry.tags else ''}
+{f'Files: {", ".join(entry.file_paths)}' if entry.file_paths else ''}
+{f'URLs: {", ".join(entry.urls)}' if entry.urls else ''}
+{f'Deliverables: {", ".join(entry.deliverables)}' if entry.deliverables else ''}
+"""
+            
+            applescript = f'''
+            tell application "Notes"
+                tell account "iCloud"
+                    make new note at folder "Notes" with properties {{name:"{note_title}", body:"{note_content}"}}
+                end tell
+            end tell
+            '''
+            
+            subprocess.run(['osascript', '-e', applescript], 
+                         capture_output=True, text=True, timeout=10)
+            
+        except Exception as e:
+            self.logger.debug(f"Could not save to Notes app: {e}")
+    
+    def _broadcast_to_websockets(self, entry: JournalEntry):
+        """Broadcast journal entry to connected WebSocket clients"""
+        if not self.connected_clients:
+            return
+        
+        message = json.dumps({
+            'type': 'new_journal_entry',
+            'entry': asdict(entry),
+            'timestamp': datetime.now().isoformat()
+        })
+        
+        # Send to all connected clients
+        if self.connected_clients:
+            try:
+                # Create tasks for sending to all clients
+                async def send_to_clients():
+                    disconnected = set()
+                    for client in self.connected_clients:
+                        try:
+                            await client.send(message)
+                        except Exception:
+                            disconnected.add(client)
+                    
+                    # Remove disconnected clients
+                    self.connected_clients -= disconnected
+                
+                # Try to get current event loop, create one if none exists
+                try:
+                    loop = asyncio.get_event_loop()
+                    if loop.is_running():
+                        asyncio.create_task(send_to_clients())
+                    else:
+                        loop.run_until_complete(send_to_clients())
+                except RuntimeError:
+                    # No event loop, skip WebSocket broadcast
+                    pass
+                    
+            except Exception as e:
+                self.logger.debug(f"Could not broadcast to WebSocket clients: {e}")
+    
+    def _show_system_notification(self, entry: JournalEntry):
+        """Show macOS system notification for important entries"""
+        try:
+            applescript = f'''
+            display notification "{entry.content[:100]}..." with title "Agent Journal: {entry.title}" subtitle "{entry.entry_type.value.title()}"
+            '''
+            
+            subprocess.run(['osascript', '-e', applescript], 
+                         capture_output=True, text=True, timeout=5)
+            
+        except Exception as e:
+            self.logger.debug(f"Could not show system notification: {e}")
+    
+    def _log_to_console(self, entry: JournalEntry):
+        """Log journal entry to console"""
+        emotion_emoji = {
+            'excited': '🎉',
+            'curious': '🤔',
+            'focused': '🎯',
+            'concerned': '😟',
+            'satisfied': '😊',
+            'confused': '😕',
+            'determined': '💪'
+        }.get(entry.emotion, '📝')
+        
+        importance_indicator = '⭐' * min(entry.importance, 5)
+        
+        self.logger.info(
+            f"{emotion_emoji} {entry.entry_type.value.upper()}: {entry.title} {importance_indicator}"
+        )
+        self.logger.info(f"   {entry.content}")
+        
+        if entry.file_paths:
+            self.logger.info(f"   📁 Files: {', '.join(entry.file_paths)}")
+        if entry.urls:
+            self.logger.info(f"   🔗 URLs: {', '.join(entry.urls)}")
+        if entry.deliverables:
+            self.logger.info(f"   📦 Deliverables: {', '.join(entry.deliverables)}")
+    
+    def get_recent_entries(self, limit: int = 20, entry_type: Optional[JournalEntryType] = None) -> List[JournalEntry]:
+        """Get recent journal entries"""
+        try:
+            query = '''
+                SELECT * FROM journal_entries
+                WHERE created_at >= datetime('now', '-7 days')
+            '''
+            params = []
+            
+            if entry_type:
+                query += ' AND entry_type = ?'
+                params.append(entry_type.value)
+            
+            query += ' ORDER BY timestamp DESC LIMIT ?'
+            params.append(limit)
+            
+            entries = []
+            with sqlite3.connect(self.journal_db) as conn:
+                conn.row_factory = sqlite3.Row
+                cursor = conn.execute(query, params)
+                
+                for row in cursor:
+                    entry = JournalEntry(
+                        id=row['id'],
+                        timestamp=row['timestamp'],
+                        entry_type=JournalEntryType(row['entry_type']),
+                        title=row['title'],
+                        content=row['content'],
+                        metadata=json.loads(row['metadata'] or '{}'),
+                        emotion=row['emotion'],
+                        importance=row['importance'],
+                        tags=json.loads(row['tags'] or '[]'),
+                        file_paths=json.loads(row['file_paths'] or '[]'),
+                        urls=json.loads(row['urls'] or '[]'),
+                        deliverables=json.loads(row['deliverables'] or '[]'),
+                        user_feedback=row['user_feedback']
+                    )
+                    entries.append(entry)
+            
+            return entries
+            
+        except Exception as e:
+            self.logger.error(f"Error getting recent entries: {e}")
+            return []
+    
+    def register_user_input_handler(self, handler: Callable[[str], None]):
+        """Register a handler for user input"""
+        self.user_input_handlers.append(handler)
+    
+    def generate_html_dashboard(self) -> str:
+        """Generate HTML dashboard for viewing journal entries"""
+        entries = self.get_recent_entries(limit=50)
+        
+        html = f"""
+        <!DOCTYPE html>
+        <html>
+        <head>
+            <title>Autonomous Agent Journal</title>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1.0">
+            <style>
+                body {{ 
+                    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+                    margin: 0; padding: 20px; background: #f5f5f7; 
+                }}
+                .container {{ max-width: 1200px; margin: 0 auto; }}
+                .header {{ 
+                    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+                    color: white; padding: 20px; border-radius: 12px; margin-bottom: 20px;
+                }}
+                .controls {{ 
+                    display: flex; gap: 10px; margin-bottom: 20px; 
+                }}
+                .btn {{ 
+                    background: #007AFF; color: white; border: none; padding: 10px 20px;
+                    border-radius: 8px; cursor: pointer; font-size: 14px;
+                }}
+                .btn:hover {{ background: #0056b3; }}
+                .entry {{ 
+                    background: white; border-radius: 12px; padding: 20px; margin-bottom: 15px;
+                    box-shadow: 0 2px 10px rgba(0,0,0,0.1); transition: transform 0.2s;
+                }}
+                .entry:hover {{ transform: translateY(-2px); }}
+                .entry-header {{ 
+                    display: flex; justify-content: between; align-items: center; margin-bottom: 10px;
+                }}
+                .entry-type {{ 
+                    background: #e3f2fd; color: #1976d2; padding: 4px 12px;
+                    border-radius: 20px; font-size: 12px; font-weight: 600;
+                }}
+                .importance {{ 
+                    color: #ff9800; font-size: 14px;
+                }}
+                .timestamp {{ 
+                    color: #666; font-size: 14px;
+                }}
+                .content {{ 
+                    line-height: 1.6; margin: 10px 0;
+                }}
+                .metadata {{ 
+                    font-size: 14px; color: #666; margin-top: 10px;
+                }}
+                .files, .urls, .deliverables {{ 
+                    margin: 5px 0;
+                }}
+                .files a, .urls a {{ 
+                    color: #007AFF; text-decoration: none;
+                }}
+                .emotion {{ 
+                    display: inline-block; padding: 4px 8px; background: #f0f0f0;
+                    border-radius: 12px; font-size: 12px; margin-left: 10px;
+                }}
+                #status {{ 
+                    padding: 10px; background: #e8f5e8; border-radius: 8px; margin-bottom: 20px;
+                }}
+                .connected {{ background: #e8f5e8; color: #2e7d32; }}
+                .disconnected {{ background: #ffebee; color: #c62828; }}
+            </style>
+        </head>
+        <body>
+            <div class="container">
+                <div class="header">
+                    <h1>🤖 Autonomous Agent Journal</h1>
+                    <p>Real-time insights into agent thoughts, actions, and learning</p>
+                </div>
+                
+                <div id="status" class="disconnected">
+                    <strong>Status:</strong> <span id="connection-status">Connecting...</span>
+                </div>
+                
+                <div class="controls">
+                    <button class="btn" onclick="pauseAgent()">Pause Agent</button>
+                    <button class="btn" onclick="resumeAgent()">Resume Agent</button>
+                    <button class="btn" onclick="refreshEntries()">Refresh</button>
+                    <input type="text" id="userInput" placeholder="Send message to agent..." style="flex: 1; padding: 10px; border: 1px solid #ccc; border-radius: 8px;">
+                    <button class="btn" onclick="sendUserInput()">Send</button>
+                </div>
+                
+                <div id="entries">
+        """
+        
+        for entry in entries:
+            importance_stars = "⭐" * min(entry.importance, 5)
+            emotion_display = f'<span class="emotion">{entry.emotion}</span>' if entry.emotion else ''
+            
+            files_html = ""
+            if entry.file_paths:
+                files_html = f'<div class="files">📁 Files: {", ".join([f"<code>{f}</code>" for f in entry.file_paths])}</div>'
+            
+            urls_html = ""  
+            if entry.urls:
+                url_links = [f'<a href="{u}" target="_blank">{u}</a>' for u in entry.urls]
+                urls_html = f'<div class="urls">🔗 URLs: {", ".join(url_links)}</div>'
+            
+            deliverables_html = ""
+            if entry.deliverables:
+                deliverables_html = f'<div class="deliverables">📦 Deliverables: {", ".join([f"<code>{d}</code>" for d in entry.deliverables])}</div>'
+            
+            html += f"""
+                    <div class="entry">
+                        <div class="entry-header">
+                            <div>
+                                <span class="entry-type">{entry.entry_type.value.upper()}</span>
+                                {emotion_display}
+                                <span class="importance">{importance_stars}</span>
+                            </div>
+                            <div class="timestamp">{entry.timestamp}</div>
+                        </div>
+                        <h3>{entry.title}</h3>
+                        <div class="content">{entry.content}</div>
+                        <div class="metadata">
+                            {files_html}
+                            {urls_html}
+                            {deliverables_html}
+                        </div>
+                    </div>
+            """
+        
+        html += f"""
+                </div>
+            </div>
+            
+            <script>
+                let ws = null;
+                
+                function connect() {{
+                    ws = new WebSocket('ws://localhost:{self.websocket_port}');
+                    
+                    ws.onopen = function() {{
+                        document.getElementById('connection-status').textContent = 'Connected';
+                        document.getElementById('status').className = 'connected';
+                    }};
+                    
+                    ws.onmessage = function(event) {{
+                        const data = JSON.parse(event.data);
+                        
+                        if (data.type === 'new_journal_entry') {{
+                            addNewEntry(data.entry);
+                        }}
+                    }};
+                    
+                    ws.onclose = function() {{
+                        document.getElementById('connection-status').textContent = 'Disconnected';
+                        document.getElementById('status').className = 'disconnected';
+                        
+                        // Reconnect after 5 seconds
+                        setTimeout(connect, 5000);
+                    }};
+                }}
+                
+                function addNewEntry(entry) {{
+                    // Add new entry to top of list
+                    const entriesDiv = document.getElementById('entries');
+                    const newEntryHTML = createEntryHTML(entry);
+                    entriesDiv.insertAdjacentHTML('afterbegin', newEntryHTML);
+                }}
+                
+                function createEntryHTML(entry) {{
+                    const importanceStars = '⭐'.repeat(Math.min(entry.importance, 5));
+                    const emotionDisplay = entry.emotion ? `<span class="emotion">${{entry.emotion}}</span>` : '';
+                    
+                    return `
+                        <div class="entry">
+                            <div class="entry-header">
+                                <div>
+                                    <span class="entry-type">${{entry.entry_type.toUpperCase()}}</span>
+                                    ${{emotionDisplay}}
+                                    <span class="importance">${{importanceStars}}</span>
+                                </div>
+                                <div class="timestamp">${{entry.timestamp}}</div>
+                            </div>
+                            <h3>${{entry.title}}</h3>
+                            <div class="content">${{entry.content}}</div>
+                        </div>
+                    `;
+                }}
+                
+                function pauseAgent() {{
+                    if (ws) {{
+                        ws.send(JSON.stringify({{'type': 'pause_agent'}}));
+                    }}
+                }}
+                
+                function resumeAgent() {{
+                    if (ws) {{
+                        ws.send(JSON.stringify({{'type': 'resume_agent'}}));
+                    }}
+                }}
+                
+                function refreshEntries() {{
+                    if (ws) {{
+                        ws.send(JSON.stringify({{'type': 'get_recent_entries', 'limit': 50}}));
+                    }}
+                }}
+                
+                function sendUserInput() {{
+                    const input = document.getElementById('userInput');
+                    const message = input.value.trim();
+                    
+                    if (message && ws) {{
+                        ws.send(JSON.stringify({{'type': 'user_input', 'message': message}}));
+                        input.value = '';
+                    }}
+                }}
+                
+                // Enter key sends message
+                document.getElementById('userInput').addEventListener('keypress', function(event) {{
+                    if (event.key === 'Enter') {{
+                        sendUserInput();
+                    }}
+                }});
+                
+                // Connect on page load
+                connect();
+            </script>
+        </body>
+        </html>
+        """
+        
+        return html
+    
+    def save_dashboard_to_file(self) -> str:
+        """Save HTML dashboard to file and return path"""
+        dashboard_html = self.generate_html_dashboard()
+        dashboard_path = self.data_dir / "dashboard.html"
+        
+        with open(dashboard_path, 'w') as f:
+            f.write(dashboard_html)
+        
+        return str(dashboard_path)
+    
+    def cleanup(self):
+        """Clean up resources"""
+        try:
+            # Close WebSocket server
+            if self.websocket_server:
+                self.websocket_server.close()
+            
+            # Clean up old journal entries
+            cutoff_date = datetime.now() - timedelta(days=30)
+            
+            with sqlite3.connect(self.journal_db) as conn:
+                conn.execute('''
+                    DELETE FROM journal_entries
+                    WHERE created_at < ? AND importance < 5
+                ''', (cutoff_date.isoformat(),))
+            
+            self.logger.info("Journaling system cleanup completed")
+            
+        except Exception as e:
+            self.logger.error(f"Error during journaling system cleanup: {e}")
