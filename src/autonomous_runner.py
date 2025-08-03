@@ -249,6 +249,11 @@ def main():
         action="store_true",
         help="Enable verbose logging"
     )
+    parser.add_argument(
+        "--qwen3-coder",
+        action="store_true",
+        help="Use Qwen3-Coder model configuration"
+    )
     
     args = parser.parse_args()
     
@@ -275,7 +280,7 @@ def main():
             sys.exit(1)
     
     # Create and run autonomous agent
-    runner = AutonomousRunner(config_path=args.config)
+    runner = AutonomousRunner(config_path=args.config, use_qwen3_coder=args.qwen3_coder)
     runner.run()
 
 if __name__ == "__main__":
