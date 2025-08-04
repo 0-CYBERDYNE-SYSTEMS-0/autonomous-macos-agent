@@ -147,8 +147,13 @@ class JournalingSystem:
         self._initialize_database()
         
         # Initialize enhanced monitoring system
-        self.enhanced_monitor = EnhancedMonitoringSystem(config)
-        self.enhanced_monitor.start_monitoring()
+        try:
+            self.enhanced_monitor = EnhancedMonitoringSystem(config)
+            self.enhanced_monitor.start_monitoring()
+            self.logger.info("✅ Enhanced monitoring system active")
+        except Exception as e:
+            self.logger.warning(f"Enhanced monitoring failed, using legacy: {e}")
+            self.enhanced_monitor = None
         
         # Keep legacy WebSocket for backward compatibility (if needed)
         if WEBSOCKETS_AVAILABLE and getattr(config.agent, 'use_legacy_websockets', False):
@@ -325,7 +330,8 @@ class JournalingSystem:
             self._save_to_notes_app(entry)
             
             # Send to enhanced monitoring system
-            self._send_to_enhanced_monitor(entry)
+            if self.enhanced_monitor:
+                self._send_to_enhanced_monitor(entry)
             
             # Send real-time update to connected clients (legacy WebSocket)
             self._broadcast_to_websockets(entry)

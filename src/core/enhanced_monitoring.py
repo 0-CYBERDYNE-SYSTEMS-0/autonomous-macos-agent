@@ -143,12 +143,18 @@ class EnhancedMonitoringSystem:
         self.logger.info(f"🚀 Enhanced monitoring started with {len(threads)} active channels")
         
         # Auto-launch web dashboard
-        import subprocess
-        try:
-            subprocess.run(["open", "http://localhost:8080"], check=False)
-            self.logger.info("🌐 Web dashboard opened in browser")
-        except:
-            pass
+        def launch_browser():
+            import subprocess
+            import time
+            time.sleep(2)  # Wait for server to start
+            try:
+                subprocess.run(["open", "http://localhost:8080"], check=False)
+                self.logger.info("🌐 Web dashboard opened in browser")
+            except:
+                pass
+        
+        browser_thread = threading.Thread(target=launch_browser, daemon=True)
+        browser_thread.start()
     
     def log_event(self, event: AgentEvent):
         """Log an event to all monitoring channels"""
@@ -385,10 +391,21 @@ class WebDashboard:
             return
         
         try:
-            # Create task to broadcast
-            loop = asyncio.new_event_loop()
-            loop.run_until_complete(self.sio.emit('new_event', event_data))
-            loop.close()
+            # Try to get existing event loop, create new one if needed
+            try:
+                loop = asyncio.get_event_loop()
+                if loop.is_running():
+                    # Create task in existing loop
+                    asyncio.create_task(self.sio.emit('new_event', event_data))
+                else:
+                    # Run in existing loop
+                    loop.run_until_complete(self.sio.emit('new_event', event_data))
+            except RuntimeError:
+                # No loop exists, create new one
+                loop = asyncio.new_event_loop()
+                asyncio.set_event_loop(loop)
+                loop.run_until_complete(self.sio.emit('new_event', event_data))
+                loop.close()
         except Exception as e:
             self.monitor.logger.debug(f"Could not broadcast to web clients: {e}")
     
