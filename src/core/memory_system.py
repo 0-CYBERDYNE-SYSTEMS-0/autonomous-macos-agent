@@ -712,3 +712,218 @@ class MemorySystem:
         except Exception as e:
             self.logger.error(f"Failed to get memory statistics: {e}")
             return {}
+    
+    # ============ CONTEXT COMPRESSION METHODS ============
+    
+    def get_compressed_memory_context(self, max_tokens: int = 5000) -> str:
+        """Get compressed memory context within token budget"""
+        try:
+            # Get memory components with priorities
+            recent_experiences = self.get_recent_experiences(limit=20)
+            learned_patterns = self._get_learned_patterns(limit=10)
+            memory_associations = self._get_memory_associations(limit=20)
+            
+            # Allocate token budget
+            recent_budget = int(max_tokens * 0.6)      # 60% for recent experiences
+            patterns_budget = int(max_tokens * 0.25)   # 25% for patterns
+            associations_budget = int(max_tokens * 0.15) # 15% for associations
+            
+            # Compress each component
+            compressed_experiences = self._compress_experiences(recent_experiences, recent_budget)
+            compressed_patterns = self._compress_patterns(learned_patterns, patterns_budget)
+            compressed_associations = self._compress_associations(memory_associations, associations_budget)
+            
+            # Build context
+            context_parts = []
+            
+            if compressed_experiences:
+                context_parts.append(f"Recent Experiences:\n{compressed_experiences}")
+            
+            if compressed_patterns:
+                context_parts.append(f"Learned Patterns:\n{compressed_patterns}")
+            
+            if compressed_associations:
+                context_parts.append(f"Memory Associations:\n{compressed_associations}")
+            
+            return "\n\n".join(context_parts)
+            
+        except Exception as e:
+            self.logger.error(f"Failed to get compressed memory context: {e}")
+            return ""
+    
+    def _compress_experiences(self, experiences: List[Dict[str, Any]], max_tokens: int) -> str:
+        """Compress experiences to fit within token budget"""
+        if not experiences:
+            return ""
+        
+        # Estimate tokens per character (rough approximation)
+        chars_per_token = 4
+        max_chars = max_tokens * chars_per_token
+        
+        compressed_items = []
+        used_chars = 0
+        
+        for exp in experiences:
+            # Create compressed experience summary
+            summary = self._create_experience_summary(exp)
+            summary_chars = len(summary)
+            
+            if used_chars + summary_chars <= max_chars:
+                compressed_items.append(summary)
+                used_chars += summary_chars
+            else:
+                # Try to fit a very short version
+                remaining_chars = max_chars - used_chars
+                if remaining_chars > 50:
+                    short_summary = self._create_short_experience_summary(exp, remaining_chars)
+                    if short_summary:
+                        compressed_items.append(short_summary)
+                break
+        
+        return "\n".join(compressed_items)
+    
+    def _create_experience_summary(self, experience: Dict[str, Any]) -> str:
+        """Create a concise summary of an experience"""
+        try:
+            # Extract key information
+            exp_type = experience.get('type', 'unknown')
+            timestamp = experience.get('timestamp', '')
+            
+            # Format timestamp
+            time_str = ""
+            if timestamp:
+                try:
+                    dt = datetime.fromisoformat(timestamp.replace('Z', '+00:00'))
+                    time_str = dt.strftime("%H:%M")
+                except:
+                    time_str = timestamp[:10]  # Fallback to date part
+            
+            # Extract action and result
+            action_info = ""
+            result_info = ""
+            
+            if 'action_plan' in experience:
+                action = experience['action_plan']
+                tool = action.get('tool', '')
+                action_type = action.get('type', '')
+                if tool:
+                    action_info = f"{action_type}({tool})"
+                elif action_type:
+                    action_info = action_type
+            
+            if 'execution_result' in experience:
+                result = experience['execution_result']
+                status = result.get('status', '')
+                if status:
+                    result_info = f"→ {status}"
+            
+            # Build summary
+            parts = [f"[{time_str}]" if time_str else "", exp_type]
+            if action_info:
+                parts.append(action_info)
+            if result_info:
+                parts.append(result_info)
+            
+            return " ".join(filter(None, parts))
+            
+        except Exception as e:
+            self.logger.debug(f"Failed to create experience summary: {e}")
+            return f"Experience: {experience.get('type', 'unknown')}"
+    
+    def _create_short_experience_summary(self, experience: Dict[str, Any], max_chars: int) -> str:
+        """Create very short experience summary"""
+        exp_type = experience.get('type', 'unknown')
+        status = experience.get('execution_result', {}).get('status', '')
+        
+        if status:
+            summary = f"{exp_type}→{status}"
+        else:
+            summary = exp_type
+        
+        return summary if len(summary) <= max_chars else summary[:max_chars-3] + "..."
+    
+    def _compress_patterns(self, patterns: List[Dict[str, Any]], max_tokens: int) -> str:
+        """Compress learned patterns to fit within token budget"""
+        if not patterns:
+            return ""
+        
+        chars_per_token = 4
+        max_chars = max_tokens * chars_per_token
+        
+        compressed_items = []
+        used_chars = 0
+        
+        for pattern in patterns:
+            # Create pattern summary
+            pattern_summary = self._create_pattern_summary(pattern)
+            summary_chars = len(pattern_summary)
+            
+            if used_chars + summary_chars <= max_chars:
+                compressed_items.append(pattern_summary)
+                used_chars += summary_chars
+            else:
+                break
+        
+        return "\n".join(compressed_items)
+    
+    def _create_pattern_summary(self, pattern: Dict[str, Any]) -> str:
+        """Create a summary of a learned pattern"""
+        try:
+            pattern_type = pattern.get('type', 'unknown')
+            confidence = pattern.get('confidence', 0)
+            usage_count = pattern.get('usage_count', 0)
+            success_rate = pattern.get('success_rate', 0)
+            
+            # Format based on pattern type
+            if pattern_type == 'action_result':
+                action = pattern.get('action', 'unknown')
+                result = pattern.get('result', 'unknown')
+                return f"{action}→{result} (used:{usage_count}, success:{success_rate:.1f})"
+            elif pattern_type == 'temporal':
+                hour = pattern.get('hour', '?')
+                return f"Active at {hour}:00 (confidence:{confidence:.2f})"
+            elif pattern_type == 'error':
+                error_type = pattern.get('error_type', 'unknown')
+                context = pattern.get('action_context', '')
+                return f"Error: {error_type} in {context} (seen:{usage_count}x)"
+            else:
+                return f"Pattern: {pattern_type} (confidence:{confidence:.2f})"
+                
+        except Exception as e:
+            self.logger.debug(f"Failed to create pattern summary: {e}")
+            return f"Pattern: {pattern.get('type', 'unknown')}"
+    
+    def _compress_associations(self, associations: List[Dict[str, Any]], max_tokens: int) -> str:
+        """Compress memory associations to fit within token budget"""
+        if not associations:
+            return ""
+        
+        chars_per_token = 4
+        max_chars = max_tokens * chars_per_token
+        
+        # Group associations by strength
+        strong_associations = [a for a in associations if a.get('strength', 0) > 0.5]
+        medium_associations = [a for a in associations if 0.2 <= a.get('strength', 0) <= 0.5]
+        
+        compressed_items = []
+        used_chars = 0
+        
+        # Add strong associations first
+        for assoc in strong_associations[:10]:  # Limit to top 10
+            summary = f"{assoc['from']} ↔ {assoc['to']} ({assoc['strength']:.2f})"
+            if used_chars + len(summary) <= max_chars:
+                compressed_items.append(summary)
+                used_chars += len(summary)
+            else:
+                break
+        
+        # Add medium associations if space allows
+        for assoc in medium_associations[:5]:  # Limit to top 5
+            summary = f"{assoc['from']} ~ {assoc['to']}"  # Shorter format
+            if used_chars + len(summary) <= max_chars:
+                compressed_items.append(summary)
+                used_chars += len(summary)
+            else:
+                break
+        
+        return "\n".join(compressed_items)

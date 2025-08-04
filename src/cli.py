@@ -54,7 +54,8 @@ def cli():
 @click.option('--daemon', '-d', is_flag=True, help='Run as background daemon')
 @click.option('--verbose', '-v', is_flag=True, help='Enable verbose output')
 @click.option('--qwen3-coder', is_flag=True, help='Use Qwen3-Coder model via Ollama')
-def autonomous(config, daemon, verbose, qwen3_coder):
+@click.option('--glm45', is_flag=True, help='Use GLM-4.5 model via OpenRouter')
+def autonomous(config, daemon, verbose, qwen3_coder, glm45):
     """Run the agent in fully autonomous mode"""
     
     console.print("\n🤖 [bold cyan]AUTONOMOUS MODE[/bold cyan]")
@@ -70,7 +71,7 @@ def autonomous(config, daemon, verbose, qwen3_coder):
     
     try:
         # Create and run autonomous agent
-        runner = AutonomousRunner(config_path=config, use_qwen3_coder=qwen3_coder)
+        runner = AutonomousRunner(config_path=config, use_qwen3_coder=qwen3_coder, use_glm45=glm45)
         
         if daemon:
             console.print("[green]Starting autonomous agent as daemon...[/green]")

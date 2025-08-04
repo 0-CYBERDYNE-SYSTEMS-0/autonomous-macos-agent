@@ -4,6 +4,9 @@ from typing import Dict, List, Optional, Any
 from litellm import completion, Router
 from litellm.exceptions import AuthenticationError, RateLimitError, APIError
 from ..config.models import LLMProviderConfig, Config
+from .context_manager import ContextManager
+from .conversation_summarizer import ConversationSummarizer
+from .prompt_templates import PromptTemplateManager, PromptType
 
 class LLMProvider:
     def __init__(self, config: Config):
@@ -12,6 +15,15 @@ class LLMProvider:
         self.router = None
         self._setup_router()
         self._log_configuration()
+        
+        # Initialize context management components
+        self.context_manager = None
+        self.conversation_summarizer = None
+        self.prompt_template_manager = PromptTemplateManager()
+        
+        # Initialize context management if we have a default provider
+        if hasattr(self.config.llm, 'default_provider') and self.config.llm.default_provider:
+            self._initialize_context_management()
     
     def _setup_router(self):
         """Set up LiteLLM router with all enabled providers"""
@@ -237,3 +249,79 @@ class LLMProvider:
             }
         
         return info
+    
+    def _initialize_context_management(self):
+        """Initialize context management components"""
+        try:
+            # Get model name for context manager
+            default_provider = self.config.llm.default_provider
+            provider_config = self.config.llm.providers.get(default_provider)
+            
+            if provider_config:
+                model_name = provider_config.model
+                self.context_manager = ContextManager(model_name)
+                self.conversation_summarizer = ConversationSummarizer(self)
+                self.logger.info(f"Context management initialized for {model_name}")
+            else:
+                self.logger.warning(f"Could not initialize context management for {default_provider}")
+                
+        except Exception as e:
+            self.logger.error(f"Failed to initialize context management: {e}")
+    
+    def complete_with_context_management(self,
+                                       messages: List[Dict[str, str]],
+                                       model: Optional[str] = None,
+                                       max_context_tokens: Optional[int] = None,
+                                       **kwargs) -> Dict[str, Any]:
+        """
+        Complete with intelligent context management and compression
+        
+        Args:
+            messages: Conversation messages
+            model: Model to use (optional)
+            max_context_tokens: Override default context limit
+            **kwargs: Additional completion parameters
+            
+        Returns:
+            Completion response
+        """
+        if not self.context_manager:
+            # Fallback to regular completion if context management not available
+            return self.complete(messages, model, **kwargs)
+        
+        try:
+            # Determine effective token limit
+            if max_context_tokens is None:
+                max_context_tokens = self.context_manager.max_available_tokens
+            
+            # Compress messages if needed
+            compressed_messages = self.conversation_summarizer.compress_conversation_history(
+                messages, max_context_tokens
+            )
+            
+            # Log context statistics
+            original_tokens = sum(self.context_manager.estimate_tokens(msg.get('content', '')) 
+                                for msg in messages)
+            compressed_tokens = sum(self.context_manager.estimate_tokens(msg.get('content', '')) 
+                                  for msg in compressed_messages)
+            
+            if original_tokens != compressed_tokens:
+                self.logger.info(f"Context compressed: {original_tokens} → {compressed_tokens} tokens "
+                               f"({compressed_tokens/original_tokens*100:.1f}%)")
+            
+            # Call regular completion with compressed messages
+            return self.complete(compressed_messages, model, **kwargs)
+            
+        except Exception as e:
+            self.logger.error(f"Context management failed, falling back to regular completion: {e}")
+            return self.complete(messages, model, **kwargs)
+    
+    def generate_optimized_prompt(self,
+                                prompt_type: PromptType,
+                                context: Dict[str, Any],
+                                max_tokens: int = 1000,
+                                include_creative: bool = True) -> str:
+        """Generate optimized prompt using template system"""
+        return self.prompt_template_manager.generate_prompt(
+            prompt_type, context, max_tokens, include_creative
+        )

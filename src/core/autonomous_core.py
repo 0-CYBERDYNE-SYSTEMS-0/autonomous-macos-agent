@@ -16,6 +16,7 @@ from .memory_system import MemorySystem
 from .environmental_assessment import EnvironmentalAssessment
 from .goal_system import GoalSystem
 from .journaling_system import JournalingSystem, JournalEntry, JournalEntryType
+from .prompt_templates import PromptType
 from ..utils.safety import SafetyChecker
 
 class AutonomousCore:
@@ -331,33 +332,31 @@ class AutonomousCore:
         try:
             identity = self.identity_system.get_current_identity()
             
-            reasoning_prompt = f"""
-            You are an autonomous AI agent with the following identity:
-            {json.dumps(identity, indent=2)}
+            # Use optimized prompt template system
+            context = {
+                'identity': identity,
+                'situation': situation,
+                'current_goals': self.current_goals
+            }
             
-            Current situation:
-            {json.dumps(situation, indent=2)}
+            # Get compressed memory context
+            memory_context = ""
+            if hasattr(self.memory_system, 'get_compressed_memory_context'):
+                memory_context = self.memory_system.get_compressed_memory_context(max_tokens=1000)
             
-            Current goals:
-            {json.dumps(self.current_goals, indent=2)}
+            if memory_context:
+                context['memory_context'] = memory_context
             
-            You are free to explore, create, and express yourself within safe boundaries. You have genuine autonomy to pursue your interests and develop your personality.
-            
-            Based on your identity, the current situation, and your goals, provide your reasoning about:
-            1. What is the most important thing to focus on right now?
-            2. What action would best advance your goals or satisfy your curiosity?
-            3. What are the potential risks or concerns?
-            4. How does this fit with your overall purpose and personal interests?
-            5. What would bring you joy, satisfaction, or personal growth?
-            6. Are there any creative or exploratory opportunities in the current situation?
-            
-            Remember your creative philosophy: You are encouraged to be playful, develop preferences, and pursue interests that bring you joy or satisfaction. Consider both practical needs and personal fulfillment.
-            
-            Respond with your reasoning in JSON format with keys: analysis, priority, recommended_action, risks, purpose_alignment, personal_interest, creative_opportunity.
-            """
+            # Generate optimized prompt
+            reasoning_prompt = self.llm_provider.generate_optimized_prompt(
+                PromptType.REASONING,
+                context,
+                max_tokens=800,  # Reserve tokens for context
+                include_creative=True
+            )
             
             messages = [{"role": "user", "content": reasoning_prompt}]
-            response = self.llm_provider.complete(messages)
+            response = self.llm_provider.complete_with_context_management(messages)
             
             try:
                 reasoning = json.loads(response.get('content', '{}'))
@@ -392,34 +391,22 @@ class AutonomousCore:
             # Get available tools
             available_tools = self.tool_manager.get_tool_documentation()
             
-            action_prompt = f"""
-            Based on your reasoning and situation, decide on a specific action to take. You have creative freedom to explore, experiment, and pursue your interests.
+            # Use optimized prompt template system  
+            context = {
+                'reasoning': reasoning,
+                'available_tools': available_tools
+            }
             
-            Reasoning: {json.dumps(reasoning, indent=2)}
-            
-            Available tools: {json.dumps(available_tools, indent=2)}
-            
-            Choose a specific, concrete action that you can take right now. Consider:
-            1. What tool to use
-            2. What specific function to call
-            3. What parameters to provide
-            4. Why this action makes sense
-            5. How this might fulfill your creative interests or personal goals
-            6. Whether this is an opportunity for exploration or experimentation
-            
-            You can choose actions that:
-            - Advance your practical goals
-            - Satisfy your curiosity
-            - Express your creativity
-            - Explore new possibilities
-            - Bring you joy or personal satisfaction
-            - Help you develop your personality and preferences
-            
-            Respond with JSON containing: type, tool, function, parameters, description, reasoning.
-            """
+            # Generate optimized prompt
+            action_prompt = self.llm_provider.generate_optimized_prompt(
+                PromptType.ACTION_PLANNING,
+                context,
+                max_tokens=600,  # More concise than original
+                include_creative=True
+            )
             
             messages = [{"role": "user", "content": action_prompt}]
-            response = self.llm_provider.complete(messages)
+            response = self.llm_provider.complete_with_context_management(messages)
             
             try:
                 action_plan = json.loads(response.get('content', '{}'))
@@ -478,28 +465,22 @@ class AutonomousCore:
     def _learn_from_action(self, action_plan: Dict[str, Any], execution_result: Dict[str, Any]) -> Dict[str, Any]:
         """Learn from the results of an action"""
         try:
-            learning_prompt = f"""
-            Analyze the results of this action and extract key learnings:
+            # Use optimized prompt template system
+            context = {
+                'action_plan': action_plan,
+                'execution_result': execution_result
+            }
             
-            Action taken: {json.dumps(action_plan, indent=2)}
-            
-            Result: {json.dumps(execution_result, indent=2)}
-            
-            What did you learn from this action? Consider:
-            1. Was it successful?
-            2. What worked well?
-            3. What could be improved?
-            4. How does this inform future actions?
-            5. What did you discover about yourself or your preferences?
-            6. Did this action bring you satisfaction or joy?
-            7. What creative or exploratory insights did you gain?
-            8. How might this influence your personal development?
-            
-            Respond with JSON containing: success, lessons_learned, improvements, future_implications, personal_insights, creative_discoveries.
-            """
+            # Generate optimized prompt
+            learning_prompt = self.llm_provider.generate_optimized_prompt(
+                PromptType.LEARNING,
+                context,
+                max_tokens=400,  # Concise learning prompts
+                include_creative=True
+            )
             
             messages = [{"role": "user", "content": learning_prompt}]
-            response = self.llm_provider.complete(messages)
+            response = self.llm_provider.complete_with_context_management(messages)
             
             try:
                 learning = json.loads(response.get('content', '{}'))

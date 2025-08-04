@@ -35,9 +35,10 @@ class AutonomousRunner:
     This class handles the startup, monitoring, and lifecycle of the autonomous agent.
     """
     
-    def __init__(self, config_path: str = "config.yaml", use_qwen3_coder: bool = False):
+    def __init__(self, config_path: str = "config.yaml", use_qwen3_coder: bool = False, use_glm45: bool = False):
         self.config_path = config_path
         self.use_qwen3_coder = use_qwen3_coder
+        self.use_glm45 = use_glm45
         self.autonomous_core = None
         self.performance_monitor = None
         self.running = False
@@ -75,9 +76,13 @@ class AutonomousRunner:
             self.performance_monitor = PerformanceMonitor()
             self.performance_monitor.start_monitoring()
             
-            # Override config for Qwen3-Coder if requested
+            # Override config for Qwen3-Coder if requested  
             if self.use_qwen3_coder:
                 self._configure_qwen3_coder(config)
+            
+            # Override config for GLM-4.5 if requested
+            if self.use_glm45:
+                self._configure_glm45(config)
             
             # Initialize autonomous core
             self.autonomous_core = AutonomousCore(config)
@@ -216,7 +221,7 @@ class AutonomousRunner:
             # Configure Qwen3-Coder settings
             ollama_config.enabled = True
             ollama_config.model = "qwen3-coder:latest"  # Plain model name like working config
-            ollama_config.api_base = "http://100.72.41.118:11434"  # Remote endpoint
+            ollama_config.api_base = "http://100.72.41.118:11434/v1"  # Remote endpoint
             ollama_config.api_key = None  # Unset like working config
             
             # Set as default provider
@@ -226,6 +231,28 @@ class AutonomousRunner:
         else:
             self.logger.error("Ollama provider not found in configuration")
             raise ValueError("Ollama provider not configured in config.yaml")
+    
+    def _configure_glm45(self, config):
+        """Configure the system to use GLM-4.5 via OpenRouter"""
+        self.logger.info("🔧 Configuring GLM-4.5 profile...")
+        
+        # Update existing OpenRouter provider config for GLM-4.5
+        if hasattr(config.llm, 'providers') and 'openrouter' in config.llm.providers:
+            openrouter_config = config.llm.providers['openrouter']
+            
+            # Configure GLM-4.5 settings
+            openrouter_config.enabled = True
+            openrouter_config.model = "z-ai/glm-4.5"
+            openrouter_config.api_base = "https://openrouter.ai/api/v1"
+            # api_key will be loaded from environment variable
+            
+            # Set as default provider
+            config.llm.default_provider = "openrouter"
+            
+            self.logger.info("✅ GLM-4.5 profile configured")
+        else:
+            self.logger.error("OpenRouter provider not found in configuration")
+            raise ValueError("OpenRouter provider not configured in config.yaml")
 
 def main():
     """Main entry point for autonomous operation"""
@@ -254,6 +281,11 @@ def main():
         action="store_true",
         help="Use Qwen3-Coder model configuration"
     )
+    parser.add_argument(
+        "--glm45",
+        action="store_true",
+        help="Use GLM-4.5 model via OpenRouter"
+    )
     
     args = parser.parse_args()
     
@@ -280,7 +312,11 @@ def main():
             sys.exit(1)
     
     # Create and run autonomous agent
-    runner = AutonomousRunner(config_path=args.config, use_qwen3_coder=args.qwen3_coder)
+    runner = AutonomousRunner(
+        config_path=args.config, 
+        use_qwen3_coder=args.qwen3_coder,
+        use_glm45=args.glm45
+    )
     runner.run()
 
 if __name__ == "__main__":

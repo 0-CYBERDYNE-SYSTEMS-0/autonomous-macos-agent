@@ -874,33 +874,96 @@ class JournalingSystem:
             
             <script>
                 let ws = null;
+                let retryCount = 0;
+                let heartbeatInterval = null;
+                let maxRetries = 10;
+                let isConnecting = false;
                 
                 function connect() {{
+                    // Prevent multiple simultaneous connection attempts
+                    if (isConnecting) return;
+                    isConnecting = true;
+                    
+                    // Close existing connection if any
+                    if (ws && ws.readyState === WebSocket.OPEN) {{
+                        ws.close();
+                    }}
+                    
                     ws = new WebSocket('ws://localhost:{self.websocket_port}');
                     
                     ws.onopen = function() {{
+                        console.log('WebSocket connected successfully');
                         document.getElementById('connection-status').innerHTML = '<strong>🟢 LIVE - Real-time streaming active</strong>';
                         document.getElementById('connection-details').textContent = 'Receiving live updates from autonomous agent';
                         document.getElementById('status').className = 'connected pulse';
                         document.getElementById('status-indicator').className = 'status-indicator live-indicator';
+                        
+                        // Reset retry count on successful connection
+                        retryCount = 0;
+                        isConnecting = false;
+                        
+                        // Start heartbeat
+                        if (heartbeatInterval) clearInterval(heartbeatInterval);
+                        heartbeatInterval = setInterval(() => {{
+                            if (ws && ws.readyState === WebSocket.OPEN) {{
+                                ws.send(JSON.stringify({{type: 'ping'}}));
+                            }}
+                        }}, 30000); // Every 30 seconds
+                        
+                        // Request recent entries on connection
+                        ws.send(JSON.stringify({{type: 'get_recent_entries', limit: 20}}));
                     }};
                     
                     ws.onmessage = function(event) {{
-                        const data = JSON.parse(event.data);
-                        
-                        if (data.type === 'new_journal_entry') {{
-                            addNewEntry(data.entry);
+                        try {{
+                            const data = JSON.parse(event.data);
+                            console.log('Received WebSocket message:', data.type);
+                            
+                            if (data.type === 'new_journal_entry') {{
+                                addNewEntry(data.entry);
+                            }} else if (data.type === 'journal_entries') {{
+                                // Handle batch entries on reconnect
+                                refreshEntriesFromData(data.entries);
+                            }} else if (data.type === 'pong' || data.type === 'heartbeat') {{
+                                // Heartbeat response - connection is alive
+                                console.log('Heartbeat received');
+                            }}
+                        }} catch (error) {{
+                            console.error('Error parsing WebSocket message:', error);
                         }}
                     }};
                     
-                    ws.onclose = function() {{
+                    ws.onclose = function(event) {{
+                        console.log('WebSocket connection closed:', event.code, event.reason);
+                        isConnecting = false;
+                        
+                        // Clear heartbeat
+                        if (heartbeatInterval) {{
+                            clearInterval(heartbeatInterval);
+                            heartbeatInterval = null;
+                        }}
+                        
                         document.getElementById('connection-status').innerHTML = '<strong>🔴 DISCONNECTED - Attempting to reconnect...</strong>';
-                        document.getElementById('connection-details').textContent = 'Connection lost. Retrying in 5 seconds...';
                         document.getElementById('status').className = 'disconnected';
                         document.getElementById('status-indicator').className = 'status-indicator offline-indicator';
                         
-                        // Reconnect after 5 seconds
-                        setTimeout(connect, 5000);
+                        // Exponential backoff reconnection with max retries
+                        if (retryCount < maxRetries) {{
+                            retryCount++;
+                            const delay = Math.min(1000 * Math.pow(2, retryCount), 30000); // Max 30 seconds
+                            document.getElementById('connection-details').textContent = `Connection lost. Retry ${{retryCount}}/${{maxRetries}} in ${{Math.round(delay/1000)}}s...`;
+                            setTimeout(connect, delay);
+                        }} else {{
+                            document.getElementById('connection-status').innerHTML = '<strong>❌ CONNECTION FAILED - Manual refresh required</strong>';
+                            document.getElementById('connection-details').textContent = 'Max retries exceeded. Please refresh the page.';
+                        }}
+                    }};
+                    
+                    ws.onerror = function(error) {{
+                        console.error('WebSocket error:', error);
+                        isConnecting = false;
+                        document.getElementById('connection-status').innerHTML = '<strong>⚠️ ERROR - Connection failed</strong>';
+                        document.getElementById('connection-details').textContent = 'WebSocket connection error occurred';
                     }};
                 }}
                 
