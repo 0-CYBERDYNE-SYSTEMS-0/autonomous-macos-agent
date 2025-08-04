@@ -1,0 +1,15 @@
+# Enhanced Monitoring System Dependencies
+# Install with: pip install -r requirements-enhanced-monitoring.txt
+
+# For Socket.IO-based web dashboard (recommended)
+python-socketio[asyncio_client]>=5.9.0
+aiohttp>=3.8.0
+
+# For macOS menu bar integration (optional)
+rumps>=0.4.0
+
+# For rich terminal dashboard (optional)
+rich>=13.0.0
+
+# For web server fallback
+# No additional dependencies - uses built-in http.server

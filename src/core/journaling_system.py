@@ -3,6 +3,7 @@ import logging
 import sqlite3
 import asyncio
 import threading
+import time
 from typing import Dict, List, Any, Optional, Callable
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -21,6 +22,7 @@ except ImportError:
 
 from ..config.models import Config
 from .memory_system import MemorySystem
+from .enhanced_monitoring import EnhancedMonitoringSystem, AgentEvent, EventType
 
 
 class JournalEntryType(Enum):
@@ -144,15 +146,18 @@ class JournalingSystem:
         # Initialize systems
         self._initialize_database()
         
-        # Start WebSocket server only if websockets is available
-        if WEBSOCKETS_AVAILABLE:
+        # Initialize enhanced monitoring system
+        self.enhanced_monitor = EnhancedMonitoringSystem(config)
+        self.enhanced_monitor.start_monitoring()
+        
+        # Keep legacy WebSocket for backward compatibility (if needed)
+        if WEBSOCKETS_AVAILABLE and getattr(config.agent, 'use_legacy_websockets', False):
             self._start_websocket_server()
-            # Auto-generate and launch dashboard
             self._setup_and_launch_dashboard()
         else:
-            self.logger.info("WebSocket server disabled - websockets module not available")
+            self.logger.info("Using enhanced monitoring system (legacy WebSocket disabled)")
         
-        self.logger.info("Journaling System initialized")
+        self.logger.info("Journaling System initialized with enhanced monitoring")
     
     def _initialize_database(self):
         """Initialize SQLite database for journal entries"""
@@ -319,7 +324,10 @@ class JournalingSystem:
             # Send to Notes app (macOS integration)
             self._save_to_notes_app(entry)
             
-            # Send real-time update to connected clients
+            # Send to enhanced monitoring system
+            self._send_to_enhanced_monitor(entry)
+            
+            # Send real-time update to connected clients (legacy WebSocket)
             self._broadcast_to_websockets(entry)
             
             # Show system notification for important entries
@@ -581,6 +589,60 @@ class JournalingSystem:
             
         except Exception as e:
             self.logger.debug(f"Could not save to Notes app: {e}")
+    
+    def _send_to_enhanced_monitor(self, entry: JournalEntry):
+        """Send journal entry to enhanced monitoring system"""
+        try:
+            # Convert journal entry to agent event
+            event_type_mapping = {
+                JournalEntryType.AWAKENING: EventType.STATUS_CHANGE,
+                JournalEntryType.DECISION: EventType.DECISION_MADE,
+                JournalEntryType.ACTION: EventType.ACTION_START,
+                JournalEntryType.LEARNING: EventType.LEARNING,
+                JournalEntryType.REFLECTION: EventType.LEARNING,
+                JournalEntryType.EXCITEMENT: EventType.MILESTONE,
+                JournalEntryType.CONCERN: EventType.ERROR,
+                JournalEntryType.DISCOVERY: EventType.MILESTONE,
+                JournalEntryType.GOAL_UPDATE: EventType.STATUS_CHANGE,
+                JournalEntryType.USER_INTERACTION: EventType.USER_INTERACTION,
+                JournalEntryType.ERROR_ENCOUNTERED: EventType.ERROR,
+                JournalEntryType.PROBLEM_SOLVED: EventType.ACTION_COMPLETE,
+                JournalEntryType.TASK_COMPLETION: EventType.ACTION_COMPLETE,
+            }
+            
+            # Determine status based on content
+            status = "info"
+            if entry.entry_type in [JournalEntryType.ERROR_ENCOUNTERED, JournalEntryType.CONCERN]:
+                status = "error"
+            elif entry.entry_type in [JournalEntryType.PROBLEM_SOLVED, JournalEntryType.TASK_COMPLETION]:
+                status = "success"
+            elif entry.entry_type == JournalEntryType.EXCITEMENT:
+                status = "success"
+            
+            # Create agent event
+            agent_event = AgentEvent(
+                id=entry.id,
+                type=event_type_mapping.get(entry.entry_type, EventType.STATUS_CHANGE),
+                title=entry.title,
+                description=entry.content[:200] + "..." if len(entry.content) > 200 else entry.content,
+                timestamp=entry.timestamp.timestamp() if entry.timestamp else time.time(),
+                importance=entry.importance,
+                category=entry.entry_type.value,
+                data={
+                    'emotion': entry.emotion,
+                    'tags': entry.tags,
+                    'file_paths': entry.file_paths,
+                    'urls': entry.urls,
+                    'metadata': entry.metadata
+                },
+                status=status
+            )
+            
+            # Send to enhanced monitor
+            self.enhanced_monitor.log_event(agent_event)
+            
+        except Exception as e:
+            self.logger.debug(f"Could not send to enhanced monitor: {e}")
     
     def _broadcast_to_websockets(self, entry: JournalEntry):
         """Broadcast journal entry to connected WebSocket clients"""
