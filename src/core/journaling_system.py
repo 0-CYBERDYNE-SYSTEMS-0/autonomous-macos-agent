@@ -89,10 +89,12 @@ class JournalingSystem:
         # Database for journal entries
         self.journal_db = self.data_dir / "journal.db"
         
-        # File-based logging
+        # File-based logging with weekly organization
         self.journal_file = self.data_dir / "agent_journal.yaml"
-        self.daily_log_dir = self.data_dir / "daily_logs"
-        self.daily_log_dir.mkdir(exist_ok=True)
+        self.weekly_log_dir = self.data_dir / "weekly_logs"
+        self.weekly_log_dir.mkdir(exist_ok=True)
+        self.archived_weeks_dir = self.data_dir / "archived_weeks"
+        self.archived_weeks_dir.mkdir(exist_ok=True)
         
         # WebSocket server for real-time communication
         self.websocket_port = getattr(config.agent, 'websocket_port', 8765)
@@ -321,80 +323,179 @@ class JournalingSystem:
             ))
     
     def _save_to_yaml_log(self, entry: JournalEntry):
-        """Save journal entry to YAML file"""
+        """Save journal entry to YAML file with weekly organization"""
         try:
-            # Load existing entries
+            # Get current week info
+            current_date = datetime.now()
+            week_start = current_date - timedelta(days=current_date.weekday())  # Monday
+            week_end = week_start + timedelta(days=6)  # Sunday
+            week_filename = f"week_{week_start.strftime('%Y-%m-%d')}_to_{week_end.strftime('%Y-%m-%d')}.yaml"
+            
+            # Current weekly file path
+            current_weekly_file = self.weekly_log_dir / week_filename
+            
+            # Load existing weekly entries
+            weekly_entries = []
+            week_metadata = {
+                'week_start': week_start.strftime('%Y-%m-%d'),
+                'week_end': week_end.strftime('%Y-%m-%d'),
+                'week_number': current_date.isocalendar()[1],
+                'year': current_date.year
+            }
+            
+            if current_weekly_file.exists():
+                with open(current_weekly_file, 'r') as f:
+                    data = yaml.safe_load(f) or {}
+                    weekly_entries = data.get('entries', [])
+                    week_metadata = data.get('metadata', week_metadata)
+            
+            # Convert entry to dict with proper enum handling
+            entry_dict = asdict(entry)
+            entry_dict['entry_type'] = entry.entry_type.value  # Convert enum to string
+            weekly_entries.append(entry_dict)
+            
+            # Save to current weekly file
+            weekly_data = {
+                'metadata': week_metadata,
+                'summary': {
+                    'total_entries': len(weekly_entries),
+                    'entry_types': self._get_entry_type_counts(weekly_entries),
+                    'last_updated': datetime.now().isoformat()
+                },
+                'entries': weekly_entries
+            }
+            
+            with open(current_weekly_file, 'w') as f:
+                yaml.dump(weekly_data, f, default_flow_style=False)
+            
+            # Also update the main journal file with recent entries (last 50)
             entries = []
             if self.journal_file.exists():
                 with open(self.journal_file, 'r') as f:
                     data = yaml.safe_load(f) or {}
                     entries = data.get('entries', [])
             
-            # Convert entry to dict with proper enum handling
-            entry_dict = asdict(entry)
-            entry_dict['entry_type'] = entry.entry_type.value  # Convert enum to string
             entries.append(entry_dict)
             
-            # Keep only recent entries in main file (last 100)
-            if len(entries) > 100:
-                entries = entries[-100:]
+            # Keep only recent entries in main file (last 50)
+            if len(entries) > 50:
+                entries = entries[-50:]
             
             # Save to main file
             with open(self.journal_file, 'w') as f:
                 yaml.dump({'entries': entries}, f, default_flow_style=False)
             
-            # Also save to daily log
-            today = datetime.now().strftime('%Y-%m-%d')
-            daily_file = self.daily_log_dir / f"{today}.yaml"
-            
-            daily_entries = []
-            if daily_file.exists():
-                with open(daily_file, 'r') as f:
-                    data = yaml.safe_load(f) or {}
-                    daily_entries = data.get('entries', [])
-            
-            # Convert entry to dict with proper enum handling  
-            daily_entry_dict = asdict(entry)
-            daily_entry_dict['entry_type'] = entry.entry_type.value  # Convert enum to string
-            daily_entries.append(daily_entry_dict)
-            
-            with open(daily_file, 'w') as f:
-                yaml.dump({'entries': daily_entries}, f, default_flow_style=False)
+            # Check if we need to archive old weeks (archive weeks older than 4 weeks)
+            self._archive_old_weeks()
                 
         except Exception as e:
             self.logger.error(f"Error saving to YAML log: {e}")
     
-    def _save_to_notes_app(self, entry: JournalEntry):
-        """Save journal entry to macOS Notes app"""
+    def _get_entry_type_counts(self, entries: List[Dict]) -> Dict[str, int]:
+        """Get count of each entry type in the entries list"""
+        counts = {}
+        for entry in entries:
+            entry_type = entry.get('entry_type', 'unknown')
+            counts[entry_type] = counts.get(entry_type, 0) + 1
+        return counts
+    
+    def _archive_old_weeks(self):
+        """Archive weekly log files older than 4 weeks"""
         try:
-            note_title = f"Agent Journal - {entry.entry_type.value.title()}"
-            note_content = f"""
+            current_date = datetime.now()
+            cutoff_date = current_date - timedelta(weeks=4)
+            
+            # Check all weekly log files
+            for weekly_file in self.weekly_log_dir.glob("week_*.yaml"):
+                try:
+                    # Extract date from filename
+                    filename = weekly_file.stem
+                    date_part = filename.split('_')[1]  # Extract date from "week_YYYY-MM-DD_to_..."
+                    file_date = datetime.strptime(date_part, '%Y-%m-%d')
+                    
+                    # Archive if older than cutoff
+                    if file_date < cutoff_date:
+                        archive_path = self.archived_weeks_dir / weekly_file.name
+                        weekly_file.rename(archive_path)
+                        self.logger.info(f"Archived old weekly log: {weekly_file.name}")
+                        
+                except (ValueError, IndexError) as e:
+                    self.logger.debug(f"Could not parse date from {weekly_file.name}: {e}")
+                    continue
+                    
+        except Exception as e:
+            self.logger.debug(f"Error archiving old weeks: {e}")
+    
+    def _save_to_notes_app(self, entry: JournalEntry):
+        """Save journal entry to macOS Notes app with weekly organization"""
+        try:
+            # Get current week info
+            current_date = datetime.now()
+            week_start = current_date - timedelta(days=current_date.weekday())  # Monday
+            week_end = week_start + timedelta(days=6)  # Sunday
+            week_title = f"Agent Journal - Week {week_start.strftime('%Y-%m-%d')} to {week_end.strftime('%Y-%m-%d')}"
+            
+            # Format entry for appending
+            entry_content = f"""
+{'=' * 50}
+{entry.timestamp} | {entry.entry_type.value.upper()} | {entry.emotion or 'neutral'} | ⭐{entry.importance}
+
 {entry.title}
 {'-' * len(entry.title)}
 
-Time: {entry.timestamp}
-Type: {entry.entry_type.value}
-Emotion: {entry.emotion or 'neutral'}
-Importance: {entry.importance}/10
-
 {entry.content}
 
-{f'Tags: {", ".join(entry.tags)}' if entry.tags else ''}
-{f'Files: {", ".join(entry.file_paths)}' if entry.file_paths else ''}
-{f'URLs: {", ".join(entry.urls)}' if entry.urls else ''}
-{f'Deliverables: {", ".join(entry.deliverables)}' if entry.deliverables else ''}
+{f'🏷️  Tags: {", ".join(entry.tags)}' if entry.tags else ''}
+{f'📁 Files: {", ".join(entry.file_paths)}' if entry.file_paths else ''}
+{f'🔗 URLs: {", ".join(entry.urls)}' if entry.urls else ''}
+{f'📦 Deliverables: {", ".join(entry.deliverables)}' if entry.deliverables else ''}
+
 """
             
+            # Prepare content for AppleScript (handle quotes and newlines)
+            safe_content = entry_content.replace('"', "'").replace('\n', ' | ')
+            week_start_str = week_start.strftime('%Y-%m-%d')
+            week_formatted = f"{week_start.strftime('%B %d, %Y')} - {week_end.strftime('%B %d, %Y')}"
+            separator_line = "=" * 60
+            
+            # Create AppleScript to handle folder creation and note management
             applescript = f'''
             tell application "Notes"
                 tell account "iCloud"
-                    make new note at folder "Notes" with properties {{name:"{note_title}", body:"{note_content}"}}
+                    -- Create "Agent Journals" folder if it doesn't exist
+                    try
+                        set agentFolder to folder "Agent Journals"
+                    on error
+                        set agentFolder to make new folder with properties {{name:"Agent Journals"}}
+                    end try
+                    
+                    -- Look for existing weekly note
+                    set weeklyNote to missing value
+                    repeat with currentNote in notes of agentFolder
+                        if name of currentNote starts with "Agent Journal - Week {week_start_str}" then
+                            set weeklyNote to currentNote
+                            exit repeat
+                        end if
+                    end repeat
+                    
+                    -- Create new weekly note if it doesn't exist
+                    if weeklyNote is missing value then
+                        set weekHeader to "🤖 AUTONOMOUS AGENT WEEKLY JOURNAL" & return
+                        set weekHeader to weekHeader & "Week: {week_formatted}" & return
+                        set weekHeader to weekHeader & "{separator_line}" & return & return
+                        set weeklyNote to make new note at agentFolder with properties {{name:"{week_title}", body:weekHeader}}
+                    end if
+                    
+                    -- Append new entry to weekly note
+                    set currentBody to body of weeklyNote
+                    set newEntry to "{safe_content}" & return
+                    set body of weeklyNote to currentBody & newEntry
                 end tell
             end tell
             '''
             
             subprocess.run(['osascript', '-e', applescript], 
-                         capture_output=True, text=True, timeout=10)
+                         capture_output=True, text=True, timeout=15)
             
         except Exception as e:
             self.logger.debug(f"Could not save to Notes app: {e}")
