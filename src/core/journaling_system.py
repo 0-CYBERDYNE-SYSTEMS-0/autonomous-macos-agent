@@ -111,6 +111,8 @@ class JournalingSystem:
         # Start WebSocket server only if websockets is available
         if WEBSOCKETS_AVAILABLE:
             self._start_websocket_server()
+            # Auto-generate and launch dashboard
+            self._setup_and_launch_dashboard()
         else:
             self.logger.info("WebSocket server disabled - websockets module not available")
         
@@ -169,7 +171,7 @@ class JournalingSystem:
                 loop = asyncio.new_event_loop()
                 asyncio.set_event_loop(loop)
                 
-                async def handle_client(websocket, path):
+                async def handle_client(websocket, path=None):
                     self.connected_clients.add(websocket)
                     self.logger.info(f"Client connected: {websocket.remote_address}")
                     
@@ -425,6 +427,50 @@ class JournalingSystem:
                     
         except Exception as e:
             self.logger.debug(f"Error archiving old weeks: {e}")
+    
+    def _setup_and_launch_dashboard(self):
+        """Generate dashboard and auto-launch in browser"""
+        try:
+            # Generate the latest dashboard
+            dashboard_path = self.save_dashboard_to_file()
+            
+            # Add startup message to welcome users
+            startup_entry = JournalEntry(
+                entry_type=JournalEntryType.AWAKENING,
+                title="🌐 Dashboard Ready - Real-time Monitoring Active",
+                content=f"My web dashboard is now live and ready for real-time monitoring! You can access it at file://{Path(dashboard_path).absolute()} or it should open automatically in your browser. All my thoughts, decisions, and activities will stream live to this interface.",
+                emotion="excited",
+                importance=7,
+                tags=['dashboard', 'real-time', 'monitoring', 'web-interface'],
+                urls=[f"file://{Path(dashboard_path).absolute()}"]
+            )
+            
+            # Use threading to avoid blocking the initialization
+            import threading
+            def launch_dashboard():
+                try:
+                    import time
+                    time.sleep(2)  # Give WebSocket server time to start
+                    
+                    # Log the startup entry after dashboard is ready
+                    self.log_journal_entry(startup_entry)
+                    
+                    # Auto-open dashboard in default browser
+                    import webbrowser
+                    dashboard_url = f"file://{Path(dashboard_path).absolute()}"
+                    webbrowser.open(dashboard_url)
+                    
+                    self.logger.info(f"🌐 Dashboard launched: {dashboard_url}")
+                    
+                except Exception as e:
+                    self.logger.debug(f"Could not auto-launch dashboard: {e}")
+            
+            # Launch in background thread
+            launch_thread = threading.Thread(target=launch_dashboard, daemon=True)
+            launch_thread.start()
+            
+        except Exception as e:
+            self.logger.debug(f"Error setting up dashboard: {e}")
     
     def _save_to_notes_app(self, entry: JournalEntry):
         """Save journal entry to macOS Notes app with weekly organization"""
@@ -692,10 +738,35 @@ class JournalingSystem:
                     border-radius: 12px; font-size: 12px; margin-left: 10px;
                 }}
                 #status {{ 
-                    padding: 10px; background: #e8f5e8; border-radius: 8px; margin-bottom: 20px;
+                    padding: 15px; border-radius: 8px; margin-bottom: 20px;
+                    display: flex; align-items: center; font-weight: 600;
                 }}
-                .connected {{ background: #e8f5e8; color: #2e7d32; }}
-                .disconnected {{ background: #ffebee; color: #c62828; }}
+                .connected {{ 
+                    background: linear-gradient(135deg, #e8f5e8 0%, #c8e6c9 100%); 
+                    color: #2e7d32; border: 2px solid #4caf50;
+                }}
+                .disconnected {{ 
+                    background: linear-gradient(135deg, #ffebee 0%, #ffcdd2 100%); 
+                    color: #c62828; border: 2px solid #f44336;
+                }}
+                .pulse {{ 
+                    animation: pulse 2s infinite;
+                }}
+                @keyframes pulse {{
+                    0% {{ opacity: 1; }}
+                    50% {{ opacity: 0.7; }}
+                    100% {{ opacity: 1; }}
+                }}
+                .status-indicator {{
+                    width: 12px; height: 12px; border-radius: 50%;
+                    margin-right: 10px; display: inline-block;
+                }}
+                .live-indicator {{
+                    background: #4caf50; animation: pulse 1s infinite;
+                }}
+                .offline-indicator {{
+                    background: #f44336;
+                }}
             </style>
         </head>
         <body>
@@ -706,7 +777,11 @@ class JournalingSystem:
                 </div>
                 
                 <div id="status" class="disconnected">
-                    <strong>Status:</strong> <span id="connection-status">Connecting...</span>
+                    <span id="status-indicator" class="status-indicator offline-indicator"></span>
+                    <div>
+                        <strong>🔴 LIVE STREAM:</strong> <span id="connection-status">Connecting to agent...</span>
+                        <br><small id="connection-details">WebSocket connecting to localhost:{self.websocket_port}</small>
+                    </div>
                 </div>
                 
                 <div class="controls">
@@ -768,8 +843,10 @@ class JournalingSystem:
                     ws = new WebSocket('ws://localhost:{self.websocket_port}');
                     
                     ws.onopen = function() {{
-                        document.getElementById('connection-status').textContent = 'Connected';
-                        document.getElementById('status').className = 'connected';
+                        document.getElementById('connection-status').innerHTML = '<strong>🟢 LIVE - Real-time streaming active</strong>';
+                        document.getElementById('connection-details').textContent = 'Receiving live updates from autonomous agent';
+                        document.getElementById('status').className = 'connected pulse';
+                        document.getElementById('status-indicator').className = 'status-indicator live-indicator';
                     }};
                     
                     ws.onmessage = function(event) {{
@@ -781,8 +858,10 @@ class JournalingSystem:
                     }};
                     
                     ws.onclose = function() {{
-                        document.getElementById('connection-status').textContent = 'Disconnected';
+                        document.getElementById('connection-status').innerHTML = '<strong>🔴 DISCONNECTED - Attempting to reconnect...</strong>';
+                        document.getElementById('connection-details').textContent = 'Connection lost. Retrying in 5 seconds...';
                         document.getElementById('status').className = 'disconnected';
+                        document.getElementById('status-indicator').className = 'status-indicator offline-indicator';
                         
                         // Reconnect after 5 seconds
                         setTimeout(connect, 5000);
