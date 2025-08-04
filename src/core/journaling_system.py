@@ -35,6 +35,16 @@ class JournalEntryType(Enum):
     DISCOVERY = "discovery"
     GOAL_UPDATE = "goal_update"
     USER_INTERACTION = "user_interaction"
+    PROJECT_START = "project_start"
+    PROJECT_PROGRESS = "project_progress"
+    TASK_COMPLETION = "task_completion"
+    SYSTEM_INTERACTION = "system_interaction"
+    CODE_MODIFICATION = "code_modification"
+    FILE_OPERATION = "file_operation"
+    ERROR_ENCOUNTERED = "error_encountered"
+    PROBLEM_SOLVED = "problem_solved"
+    SKILL_DEVELOPMENT = "skill_development"
+    PERFORMANCE_METRIC = "performance_metric"
 
 
 @dataclass
@@ -53,6 +63,18 @@ class JournalEntry:
     urls: List[str] = None
     deliverables: List[str] = None
     user_feedback: Optional[str] = None
+    # Enhanced progress tracking fields
+    project_context: Optional[str] = None
+    task_details: Optional[str] = None
+    specific_actions: List[str] = None
+    measurable_outcomes: Dict[str, Any] = None
+    next_steps: List[str] = None
+    skills_applied: List[str] = None
+    tools_used: List[str] = None
+    time_spent: Optional[float] = None
+    progress_percentage: Optional[float] = None
+    challenges_encountered: List[str] = None
+    solutions_implemented: List[str] = None
     
     def __post_init__(self):
         if self.metadata is None:
@@ -65,6 +87,20 @@ class JournalEntry:
             self.urls = []
         if self.deliverables is None:
             self.deliverables = []
+        if self.specific_actions is None:
+            self.specific_actions = []
+        if self.measurable_outcomes is None:
+            self.measurable_outcomes = {}
+        if self.next_steps is None:
+            self.next_steps = []
+        if self.skills_applied is None:
+            self.skills_applied = []
+        if self.tools_used is None:
+            self.tools_used = []
+        if self.challenges_encountered is None:
+            self.challenges_encountered = []
+        if self.solutions_implemented is None:
+            self.solutions_implemented = []
         if not self.timestamp:
             self.timestamp = datetime.now().isoformat()
         if not self.id:
@@ -948,6 +984,194 @@ class JournalingSystem:
             f.write(dashboard_html)
         
         return str(dashboard_path)
+    
+    def log_project_start(self, project_name: str, description: str, goals: List[str], 
+                         estimated_duration: Optional[float] = None, **kwargs) -> None:
+        """Log the start of a new project with specific details"""
+        entry = JournalEntry(
+            entry_type=JournalEntryType.PROJECT_START,
+            title=f"🚀 Project Started: {project_name}",
+            content=f"Beginning work on {project_name}. {description}",
+            project_context=project_name,
+            task_details=description,
+            specific_actions=[f"Initialize project: {project_name}"],
+            measurable_outcomes={"project_started": True, "goals_defined": len(goals)},
+            next_steps=goals,
+            time_spent=0.0,
+            progress_percentage=0.0,
+            importance=8,
+            **kwargs
+        )
+        
+        if estimated_duration:
+            entry.metadata['estimated_duration'] = estimated_duration
+        entry.metadata['project_goals'] = goals
+        
+        self.log_entry(entry)
+    
+    def log_project_progress(self, project_name: str, actions_taken: List[str], 
+                           outcomes: Dict[str, Any], next_steps: List[str],
+                           progress_percent: float, time_spent: float = None,
+                           challenges: List[str] = None, solutions: List[str] = None,
+                           **kwargs) -> None:
+        """Log meaningful progress on a project with specific metrics"""
+        entry = JournalEntry(
+            entry_type=JournalEntryType.PROJECT_PROGRESS,
+            title=f"⚡ Progress Update: {project_name} ({progress_percent:.1f}% complete)",
+            content=f"Made significant progress on {project_name}. Completed {len(actions_taken)} key actions with measurable outcomes.",
+            project_context=project_name,
+            specific_actions=actions_taken,
+            measurable_outcomes=outcomes,
+            next_steps=next_steps,
+            progress_percentage=progress_percent,
+            time_spent=time_spent,
+            challenges_encountered=challenges or [],
+            solutions_implemented=solutions or [],
+            importance=7,
+            **kwargs
+        )
+        
+        # Add progress metadata
+        entry.metadata.update({
+            'progress_milestone': f"{progress_percent:.1f}%",
+            'actions_completed': len(actions_taken),
+            'outcomes_achieved': len(outcomes)
+        })
+        
+        self.log_entry(entry)
+    
+    def log_task_completion(self, task_name: str, project_context: str = None,
+                          results: Dict[str, Any] = None, skills_used: List[str] = None,
+                          tools_used: List[str] = None, time_spent: float = None,
+                          **kwargs) -> None:
+        """Log completion of a specific task with results and skills applied"""
+        entry = JournalEntry(
+            entry_type=JournalEntryType.TASK_COMPLETION,
+            title=f"✅ Task Completed: {task_name}",
+            content=f"Successfully completed {task_name}" + (f" as part of {project_context}" if project_context else ""),
+            project_context=project_context,
+            task_details=task_name,
+            specific_actions=[f"Complete task: {task_name}"],
+            measurable_outcomes=results or {"task_completed": True},
+            skills_applied=skills_used or [],
+            tools_used=tools_used or [],
+            time_spent=time_spent,
+            progress_percentage=100.0,
+            importance=6,
+            **kwargs
+        )
+        
+        # Add completion metadata
+        entry.metadata.update({
+            'completion_status': 'success',
+            'task_type': 'completion'
+        })
+        
+        self.log_entry(entry)
+    
+    def log_system_interaction(self, action: str, target: str, result: str,
+                             tools_used: List[str], success: bool = True,
+                             **kwargs) -> None:
+        """Log specific system interactions with concrete details"""
+        entry = JournalEntry(
+            entry_type=JournalEntryType.SYSTEM_INTERACTION,
+            title=f"🔧 System Interaction: {action} on {target}",
+            content=f"Performed {action} on {target}. Result: {result}",
+            specific_actions=[f"{action} on {target}"],
+            measurable_outcomes={"success": success, "action_performed": action},
+            tools_used=tools_used,
+            importance=5,
+            **kwargs
+        )
+        
+        entry.metadata.update({
+            'interaction_type': action,
+            'target_system': target,
+            'success_status': success
+        })
+        
+        self.log_entry(entry)
+    
+    def log_problem_solved(self, problem: str, solution: str, approach: List[str],
+                          time_spent: float = None, skills_developed: List[str] = None,
+                          **kwargs) -> None:
+        """Log problem-solving activities with specific approaches and outcomes"""
+        entry = JournalEntry(
+            entry_type=JournalEntryType.PROBLEM_SOLVED,
+            title=f"🧩 Problem Solved: {problem}",
+            content=f"Successfully resolved: {problem}. Solution: {solution}",
+            specific_actions=approach,
+            measurable_outcomes={"problem_solved": True, "solution_found": solution},
+            solutions_implemented=[solution],
+            time_spent=time_spent,
+            skills_applied=skills_developed or [],
+            importance=8,
+            **kwargs
+        )
+        
+        entry.metadata.update({
+            'problem_type': problem,
+            'solution_approach': approach,
+            'resolution_time': time_spent
+        })
+        
+        self.log_entry(entry)
+    
+    def log_code_modification(self, file_path: str, modification_type: str,
+                            description: str, lines_changed: int = None,
+                            functions_modified: List[str] = None, **kwargs) -> None:
+        """Log specific code modifications with file details"""
+        entry = JournalEntry(
+            entry_type=JournalEntryType.CODE_MODIFICATION,
+            title=f"💻 Code Modified: {file_path}",
+            content=f"Applied {modification_type} to {file_path}. {description}",
+            file_paths=[file_path],
+            specific_actions=[f"{modification_type} in {file_path}"],
+            measurable_outcomes={
+                "file_modified": file_path,
+                "modification_type": modification_type,
+                "lines_changed": lines_changed or 0
+            },
+            tools_used=["code_editor", "file_system"],
+            importance=6,
+            **kwargs
+        )
+        
+        if functions_modified:
+            entry.metadata['functions_modified'] = functions_modified
+        if lines_changed:
+            entry.metadata['lines_changed'] = lines_changed
+            
+        self.log_entry(entry)
+    
+    def log_performance_metric(self, metric_name: str, value: Any, context: str,
+                             improvement: bool = None, benchmark: Any = None,
+                             **kwargs) -> None:
+        """Log performance metrics and improvements"""
+        entry = JournalEntry(
+            entry_type=JournalEntryType.PERFORMANCE_METRIC,
+            title=f"📊 Performance Metric: {metric_name}",
+            content=f"Measured {metric_name}: {value} in context of {context}",
+            measurable_outcomes={
+                metric_name: value,
+                "context": context,
+                "improvement": improvement,
+                "benchmark": benchmark
+            },
+            importance=5,
+            **kwargs
+        )
+        
+        entry.metadata.update({
+            'metric_type': metric_name,
+            'measurement_value': value,
+            'measurement_context': context
+        })
+        
+        if improvement is not None:
+            entry.metadata['performance_improvement'] = improvement
+            
+        self.log_entry(entry)
     
     def cleanup(self):
         """Clean up resources"""

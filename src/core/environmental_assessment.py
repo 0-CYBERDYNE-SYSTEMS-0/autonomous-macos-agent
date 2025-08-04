@@ -107,7 +107,7 @@ class EnvironmentalAssessment:
                 'architecture': subprocess.check_output(['uname', '-m']).decode().strip(),
                 'hostname': subprocess.check_output(['hostname']).decode().strip(),
                 'uptime': self._get_system_uptime(),
-                'load_average': psutil.getloadavg(),
+                'load_average': list(psutil.getloadavg()),
                 'cpu_count': psutil.cpu_count(),
                 'memory_total': psutil.virtual_memory().total,
                 'memory_available': psutil.virtual_memory().available,
