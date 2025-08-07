@@ -69,9 +69,18 @@ class LLMProvider:
             # Special handling for different providers
             if provider_name == "ollama":
                 base_config["litellm_params"]["model"] = f"ollama/{provider_config.model}"
+            elif provider_name == "external_ollama":
+                # External Ollama uses same format as regular Ollama
+                base_config["litellm_params"]["model"] = f"ollama/{provider_config.model}"
             elif provider_name == "lmstudio":
                 base_config["litellm_params"]["model"] = f"openai/{provider_config.model}"
                 base_config["litellm_params"]["api_key"] = provider_config.api_key or "fake_key"
+            elif provider_name == "openai" or provider_name.startswith("openai_"):
+                # Handle OpenAI models including GPT-5-nano
+                base_config["litellm_params"]["model"] = provider_config.model
+            elif provider_name == "openrouter":
+                # OpenRouter models need special handling
+                base_config["litellm_params"]["model"] = f"openrouter/{provider_config.model}"
             
             return base_config
             
@@ -137,7 +146,7 @@ class LLMProvider:
         # Set up environment variables for the provider
         api_key = provider_config.get_api_key()
         if api_key:
-            if provider_name == "openai":
+            if provider_name == "openai" or provider_name.startswith("openai_"):
                 os.environ["OPENAI_API_KEY"] = api_key
             elif provider_name == "anthropic":
                 os.environ["ANTHROPIC_API_KEY"] = api_key
@@ -147,10 +156,15 @@ class LLMProvider:
                 os.environ["OPENROUTER_API_KEY"] = api_key
         
         # Build model identifier
-        if provider_name == "ollama":
+        if provider_name == "ollama" or provider_name == "external_ollama":
             model_id = f"ollama/{provider_config.model}"
         elif provider_name == "lmstudio":
             model_id = f"openai/{provider_config.model}"
+        elif provider_name == "openai" or provider_name.startswith("openai_"):
+            # OpenAI models use direct model names (gpt-4o, gpt-5-nano, etc.)
+            model_id = provider_config.model
+        elif provider_name == "openrouter":
+            model_id = f"openrouter/{provider_config.model}"
         else:
             model_id = f"{provider_name}/{provider_config.model}"
         

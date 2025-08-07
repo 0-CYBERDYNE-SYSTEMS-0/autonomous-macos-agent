@@ -23,6 +23,7 @@ except ImportError:
 from ..config.models import Config
 from .memory_system import MemorySystem
 from .enhanced_monitoring import EnhancedMonitoringSystem, AgentEvent, EventType
+from .enhanced_websocket_dashboard import EnhancedWebSocketDashboard
 
 
 class JournalEntryType(Enum):
@@ -47,6 +48,15 @@ class JournalEntryType(Enum):
     PROBLEM_SOLVED = "problem_solved"
     SKILL_DEVELOPMENT = "skill_development"
     PERFORMANCE_METRIC = "performance_metric"
+    # Enhanced types for better dashboard UX
+    RESEARCH = "research"
+    ANALYSIS = "analysis" 
+    PLANNING = "planning"
+    IMPLEMENTATION = "implementation"
+    TESTING = "testing"
+    OPTIMIZATION = "optimization"
+    BREAKTHROUGH = "breakthrough"
+    INSIGHT = "insight"
 
 
 @dataclass
@@ -146,23 +156,38 @@ class JournalingSystem:
         # Initialize systems
         self._initialize_database()
         
-        # Initialize enhanced monitoring system
+        # Initialize enhanced WebSocket dashboard
+        self.enhanced_dashboard = None
         try:
-            self.enhanced_monitor = EnhancedMonitoringSystem(config)
-            self.enhanced_monitor.start_monitoring()
-            self.logger.info("✅ Enhanced monitoring system active")
+            self.enhanced_dashboard = EnhancedWebSocketDashboard(port=8765)
+            self.logger.info("✅ Enhanced WebSocket Dashboard initialized")
+            self.use_enhanced_dashboard = True
         except Exception as e:
-            self.logger.warning(f"Enhanced monitoring failed, using legacy: {e}")
-            self.enhanced_monitor = None
+            self.logger.warning(f"Enhanced dashboard failed, trying enhanced monitoring: {e}")
+            self.enhanced_dashboard = None
+            self.use_enhanced_dashboard = False
         
-        # Keep legacy WebSocket for backward compatibility (if needed)
-        if WEBSOCKETS_AVAILABLE and getattr(config.agent, 'use_legacy_websockets', False):
+        # Initialize enhanced monitoring system as backup
+        if not self.use_enhanced_dashboard:
+            try:
+                self.enhanced_monitor = EnhancedMonitoringSystem(config)
+                self.enhanced_monitor.start_monitoring()
+                self.logger.info("✅ Enhanced monitoring system active")
+                self.use_legacy_dashboard = False
+            except Exception as e:
+                self.logger.warning(f"Enhanced monitoring failed, using legacy: {e}")
+                self.enhanced_monitor = None
+                self.use_legacy_dashboard = True
+        
+        # Keep legacy WebSocket for backward compatibility (only if both enhanced systems failed)
+        if not self.use_enhanced_dashboard and self.use_legacy_dashboard and WEBSOCKETS_AVAILABLE:
             self._start_websocket_server()
             self._setup_and_launch_dashboard()
-        else:
-            self.logger.info("Using enhanced monitoring system (legacy WebSocket disabled)")
+        elif not self.use_enhanced_dashboard and self.use_legacy_dashboard:
+            self.logger.warning("All dashboard systems unavailable")
         
-        self.logger.info("Journaling System initialized with enhanced monitoring")
+        dashboard_type = "Enhanced WebSocket Dashboard" if self.use_enhanced_dashboard else "Enhanced Monitoring" if not self.use_legacy_dashboard else "Legacy WebSocket"
+        self.logger.info(f"Journaling System initialized with {dashboard_type}")
     
     def _initialize_database(self):
         """Initialize SQLite database for journal entries"""
@@ -329,8 +354,12 @@ class JournalingSystem:
             # Send to Notes app (macOS integration)
             self._save_to_notes_app(entry)
             
-            # Send to enhanced monitoring system
-            if self.enhanced_monitor:
+            # Send to enhanced WebSocket dashboard first (priority)
+            if self.enhanced_dashboard:
+                self.enhanced_dashboard.process_journal_entry(entry)
+            
+            # Send to enhanced monitoring system as backup
+            elif hasattr(self, 'enhanced_monitor') and self.enhanced_monitor:
                 self._send_to_enhanced_monitor(entry)
             
             # Send real-time update to connected clients (legacy WebSocket)
@@ -1138,7 +1167,7 @@ class JournalingSystem:
             entry.metadata['estimated_duration'] = estimated_duration
         entry.metadata['project_goals'] = goals
         
-        self.log_entry(entry)
+        self.log_journal_entry(entry)
     
     def log_project_progress(self, project_name: str, actions_taken: List[str], 
                            outcomes: Dict[str, Any], next_steps: List[str],
@@ -1169,7 +1198,7 @@ class JournalingSystem:
             'outcomes_achieved': len(outcomes)
         })
         
-        self.log_entry(entry)
+        self.log_journal_entry(entry)
     
     def log_task_completion(self, task_name: str, project_context: str = None,
                           results: Dict[str, Any] = None, skills_used: List[str] = None,
@@ -1198,7 +1227,7 @@ class JournalingSystem:
             'task_type': 'completion'
         })
         
-        self.log_entry(entry)
+        self.log_journal_entry(entry)
     
     def log_system_interaction(self, action: str, target: str, result: str,
                              tools_used: List[str], success: bool = True,
@@ -1221,7 +1250,7 @@ class JournalingSystem:
             'success_status': success
         })
         
-        self.log_entry(entry)
+        self.log_journal_entry(entry)
     
     def log_problem_solved(self, problem: str, solution: str, approach: List[str],
                           time_spent: float = None, skills_developed: List[str] = None,
@@ -1246,7 +1275,7 @@ class JournalingSystem:
             'resolution_time': time_spent
         })
         
-        self.log_entry(entry)
+        self.log_journal_entry(entry)
     
     def log_code_modification(self, file_path: str, modification_type: str,
                             description: str, lines_changed: int = None,
@@ -1273,7 +1302,7 @@ class JournalingSystem:
         if lines_changed:
             entry.metadata['lines_changed'] = lines_changed
             
-        self.log_entry(entry)
+        self.log_journal_entry(entry)
     
     def log_performance_metric(self, metric_name: str, value: Any, context: str,
                              improvement: bool = None, benchmark: Any = None,
@@ -1302,7 +1331,227 @@ class JournalingSystem:
         if improvement is not None:
             entry.metadata['performance_improvement'] = improvement
             
-        self.log_entry(entry)
+        self.log_journal_entry(entry)
+    
+    def log_research_findings(self, topic: str, findings: List[str], 
+                            sources: List[str] = None, methodology: str = None,
+                            **kwargs) -> None:
+        """Log structured research findings with bullet points"""
+        entry = JournalEntry(
+            entry_type=JournalEntryType.RESEARCH,
+            title=f"🔬 Research Findings: {topic}",
+            content=f"Conducted research on {topic}. Key findings documented below.",
+            specific_actions=[f"Research {topic}"],
+            measurable_outcomes={"findings_count": len(findings), "topic": topic},
+            importance=8,
+            **kwargs
+        )
+        
+        # Add findings as bullet points in metadata
+        entry.metadata.update({
+            'research_topic': topic,
+            'findings': findings,
+            'sources': sources or [],
+            'methodology': methodology,
+            'research_results': [{"topic": topic, "finding": finding} for finding in findings]
+        })
+        
+        # Format content with bullet points
+        bullet_content = f"Research on {topic}:\n\n"
+        for finding in findings:
+            bullet_content += f"• {finding}\n"
+        
+        if methodology:
+            bullet_content += f"\nMethodology: {methodology}"
+        if sources:
+            bullet_content += f"\nSources: {', '.join(sources)}"
+        
+        entry.content = bullet_content
+        self.log_journal_entry(entry)
+    
+    def log_analysis_results(self, subject: str, analysis_type: str,
+                           key_insights: List[str], conclusions: List[str] = None,
+                           data_points: Dict[str, Any] = None, **kwargs) -> None:
+        """Log structured analysis with insights and conclusions"""
+        entry = JournalEntry(
+            entry_type=JournalEntryType.ANALYSIS,
+            title=f"📊 Analysis Complete: {subject}",
+            content=f"Completed {analysis_type} analysis of {subject}. Key insights identified.",
+            specific_actions=[f"Analyze {subject}"],
+            measurable_outcomes={
+                "analysis_type": analysis_type,
+                "insights_count": len(key_insights),
+                "subject": subject
+            },
+            importance=7,
+            **kwargs
+        )
+        
+        # Structure the content with clear sections
+        analysis_content = f"Analysis: {analysis_type} of {subject}\n\n"
+        
+        if key_insights:
+            analysis_content += "📋 Key Insights:\n"
+            for insight in key_insights:
+                analysis_content += f"• {insight}\n"
+        
+        if conclusions:
+            analysis_content += "\n🎯 Conclusions:\n"
+            for conclusion in conclusions:
+                analysis_content += f"• {conclusion}\n"
+        
+        if data_points:
+            analysis_content += f"\n📊 Data Points:\n"
+            for key, value in data_points.items():
+                analysis_content += f"• {key}: {value}\n"
+        
+        entry.content = analysis_content
+        entry.metadata.update({
+            'analysis_subject': subject,
+            'analysis_type': analysis_type,
+            'key_insights': key_insights,
+            'conclusions': conclusions or [],
+            'data_points': data_points or {}
+        })
+        
+        self.log_journal_entry(entry)
+    
+    def log_decision_with_reasoning(self, decision: str, reasoning: List[str],
+                                  alternatives_considered: List[str] = None,
+                                  expected_outcomes: List[str] = None,
+                                  **kwargs) -> None:
+        """Log decision with structured reasoning and alternatives"""
+        entry = JournalEntry(
+            entry_type=JournalEntryType.DECISION,
+            title=f"🎯 Decision Made: {decision}",
+            content=f"After careful consideration, decided to: {decision}",
+            specific_actions=[f"Make decision: {decision}"],
+            measurable_outcomes={"decision_made": decision},
+            importance=8,
+            **kwargs
+        )
+        
+        # Structure decision content
+        decision_content = f"Decision: {decision}\n\n"
+        
+        if reasoning:
+            decision_content += "💭 Reasoning:\n"
+            for reason in reasoning:
+                decision_content += f"• {reason}\n"
+        
+        if alternatives_considered:
+            decision_content += "\n🤔 Alternatives Considered:\n"
+            for alternative in alternatives_considered:
+                decision_content += f"• {alternative}\n"
+        
+        if expected_outcomes:
+            decision_content += "\n🎯 Expected Outcomes:\n"
+            for outcome in expected_outcomes:
+                decision_content += f"• {outcome}\n"
+        
+        entry.content = decision_content
+        entry.metadata.update({
+            'decision': decision,
+            'reasoning': reasoning,
+            'alternatives_considered': alternatives_considered or [],
+            'expected_outcomes': expected_outcomes or []
+        })
+        
+        self.log_journal_entry(entry)
+    
+    def log_implementation_progress(self, feature: str, progress_details: List[str],
+                                  current_progress: float, blockers: List[str] = None,
+                                  next_actions: List[str] = None, **kwargs) -> None:
+        """Log implementation progress with structured details"""
+        entry = JournalEntry(
+            entry_type=JournalEntryType.IMPLEMENTATION,
+            title=f"⚙️ Implementation Progress: {feature} ({current_progress:.1f}%)",
+            content=f"Making progress on {feature}. Current completion: {current_progress:.1f}%",
+            progress_percentage=current_progress,
+            specific_actions=[f"Implement {feature}"],
+            next_steps=next_actions or [],
+            challenges_encountered=blockers or [],
+            measurable_outcomes={
+                "feature": feature,
+                "progress_percentage": current_progress,
+                "details_count": len(progress_details)
+            },
+            importance=7,
+            **kwargs
+        )
+        
+        # Structure implementation content
+        impl_content = f"Implementation: {feature} ({current_progress:.1f}% complete)\n\n"
+        
+        if progress_details:
+            impl_content += "✅ Progress Details:\n"
+            for detail in progress_details:
+                impl_content += f"• {detail}\n"
+        
+        if blockers:
+            impl_content += "\n🚫 Blockers:\n"
+            for blocker in blockers:
+                impl_content += f"• {blocker}\n"
+        
+        if next_actions:
+            impl_content += "\n➡️ Next Actions:\n"
+            for action in next_actions:
+                impl_content += f"• {action}\n"
+        
+        entry.content = impl_content
+        entry.metadata.update({
+            'feature': feature,
+            'progress_details': progress_details,
+            'current_progress': current_progress,
+            'blockers': blockers or [],
+            'implementation_phase': 'in_progress'
+        })
+        
+        self.log_journal_entry(entry)
+    
+    def log_breakthrough(self, breakthrough: str, impact: str, 
+                        insights_gained: List[str], applications: List[str] = None,
+                        **kwargs) -> None:
+        """Log major breakthroughs and insights"""
+        entry = JournalEntry(
+            entry_type=JournalEntryType.BREAKTHROUGH,
+            title=f"💡 Breakthrough: {breakthrough}",
+            content=f"Major breakthrough achieved: {breakthrough}. Impact: {impact}",
+            specific_actions=[f"Achieve breakthrough: {breakthrough}"],
+            measurable_outcomes={
+                "breakthrough": breakthrough,
+                "impact": impact,
+                "insights_count": len(insights_gained)
+            },
+            importance=9,
+            emotion="excited",
+            **kwargs
+        )
+        
+        # Structure breakthrough content
+        breakthrough_content = f"🚀 BREAKTHROUGH: {breakthrough}\n\n"
+        breakthrough_content += f"💥 Impact: {impact}\n\n"
+        
+        if insights_gained:
+            breakthrough_content += "🧠 Insights Gained:\n"
+            for insight in insights_gained:
+                breakthrough_content += f"• {insight}\n"
+        
+        if applications:
+            breakthrough_content += "\n🎯 Potential Applications:\n"
+            for application in applications:
+                breakthrough_content += f"• {application}\n"
+        
+        entry.content = breakthrough_content
+        entry.metadata.update({
+            'breakthrough': breakthrough,
+            'impact': impact,
+            'insights_gained': insights_gained,
+            'applications': applications or [],
+            'significance_level': 'high'
+        })
+        
+        self.log_journal_entry(entry)
     
     def cleanup(self):
         """Clean up resources"""
@@ -1310,6 +1559,10 @@ class JournalingSystem:
             # Close WebSocket server
             if self.websocket_server:
                 self.websocket_server.close()
+            
+            # Close enhanced dashboard
+            if self.enhanced_dashboard:
+                self.enhanced_dashboard.shutdown()
             
             # Clean up old journal entries
             cutoff_date = datetime.now() - timedelta(days=30)

@@ -412,11 +412,23 @@ class AutonomousCore:
                 action_plan = json.loads(response.get('content', '{}'))
                 return action_plan
             except json.JSONDecodeError:
-                return {
-                    'type': 'observation',
-                    'description': 'Observe current environment',
-                    'reasoning': 'Failed to parse action plan'
-                }
+                # If JSON parsing fails, try to infer action from response
+                content = response.get('content', '').lower()
+                if any(keyword in content for keyword in ['research', 'market', 'invest', 'profit', 'opportunity']):
+                    return {
+                        'type': 'tool_use',
+                        'tool': 'web_research',
+                        'function': 'automated_research_session',
+                        'parameters': {'focus_area': 'general_prosperity'},
+                        'description': 'Conduct automated prosperity research session',
+                        'reasoning': 'Prosperity-focused research needed'
+                    }
+                else:
+                    return {
+                        'type': 'observation',
+                        'description': 'Observe current environment',
+                        'reasoning': 'Failed to parse action plan'
+                    }
                 
         except Exception as e:
             self.logger.error(f"Error deciding action: {e}")
@@ -449,6 +461,15 @@ class AutonomousCore:
                 # Internal planning activity
                 return {'status': 'success', 'result': 'Planning completed'}
             
+            elif action_type == 'research':
+                # Direct research action - use web research tool
+                research_type = action_plan.get('research_type', 'automated_research_session')
+                focus_area = action_plan.get('focus_area', 'general_prosperity')
+                
+                result = self.tool_manager.execute_tool('web_research', research_type, focus_area=focus_area)
+                self.last_action_time = datetime.now()
+                return result
+            
             elif action_type == 'wait':
                 # Wait/pause
                 wait_time = action_plan.get('duration', 5)
@@ -456,7 +477,14 @@ class AutonomousCore:
                 return {'status': 'success', 'waited': wait_time}
             
             else:
-                return {'status': 'error', 'message': f'Unknown action type: {action_type}'}
+                # Unknown action type - default to research if prosperity-related
+                description = action_plan.get('description', '').lower()
+                if any(keyword in description for keyword in ['research', 'market', 'invest', 'profit', 'opportunity']):
+                    result = self.tool_manager.execute_tool('web_research', 'automated_research_session', focus_area='general_prosperity')
+                    self.last_action_time = datetime.now()
+                    return result
+                else:
+                    return {'status': 'error', 'message': f'Unknown action type: {action_type}'}
                 
         except Exception as e:
             self.logger.error(f"Error executing action: {e}")

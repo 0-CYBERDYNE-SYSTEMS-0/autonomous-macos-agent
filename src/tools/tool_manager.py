@@ -5,6 +5,8 @@ from .screenshot import ScreenshotTool
 from .mouse import MouseTool
 from .keyboard import KeyboardTool
 from .app_control import AppControlTool
+from .vision import VisionTool
+from .web_research import WebResearchTool
 
 class ToolManager:
     """Manages all available tools and their execution"""
@@ -21,7 +23,9 @@ class ToolManager:
             'screenshot': self.config.tools.screenshot.dict(),
             'mouse': self.config.tools.mouse.dict(),
             'keyboard': self.config.tools.keyboard.dict(),
-            'app_control': self.config.tools.app_control.dict()
+            'app_control': self.config.tools.app_control.dict(),
+            'vision': self.config.tools.vision.dict(),
+            'web_research': getattr(self.config.tools, 'web_research', {'enabled': True}).dict() if hasattr(getattr(self.config.tools, 'web_research', {}), 'dict') else {'enabled': True}
         }
         
         # Initialize tools
@@ -52,6 +56,21 @@ class ToolManager:
                 self.logger.info("App control tool initialized")
         except Exception as e:
             self.logger.error(f"Failed to initialize app control tool: {e}")
+        
+        # Vision tool
+        try:
+            if tool_configs['vision']['enabled']:
+                self.tools['vision'] = VisionTool(tool_configs['vision'])
+                self.logger.info("Vision tool initialized")
+        except Exception as e:
+            self.logger.error(f"Failed to initialize vision tool: {e}")
+        
+        try:
+            if tool_configs['web_research']['enabled']:
+                self.tools['web_research'] = WebResearchTool(tool_configs['web_research'])
+                self.logger.info("Web research tool initialized")
+        except Exception as e:
+            self.logger.error(f"Failed to initialize web research tool: {e}")
         
         self.logger.info(f"Tool manager initialized with {len(self.tools)} tools")
     

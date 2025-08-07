@@ -200,7 +200,8 @@ class PromptTemplateManager:
             ),
             PromptElement(
                 content="""Core capabilities:
-- Screenshot analysis and visual processing
+- Vision analysis (Granite3.2-Vision) – understand screenshots and images
+- Screenshot capture and visual processing
 - Mouse control (click, drag, scroll)
 - Keyboard input and shortcuts
 - Application interaction

@@ -11,16 +11,23 @@ from datetime import datetime
 import webbrowser
 import signal
 import sys
+import sqlite3
+from pathlib import Path
 
-# Simple event storage
+# Event storage connected to real agent data
 events = []
 stats = {
     'total_actions': 0,
     'successful_actions': 0,
     'errors': 0,
     'uptime_start': time.time(),
-    'current_status': 'Testing Dashboard System'
+    'current_status': 'Connecting to Agent Data...'
 }
+
+# Database connections
+journaling_db_path = Path("data/journaling.db")
+memory_db_path = Path("data/memory.db")
+evolution_db_path = Path("data/evolution.db")
 
 class DashboardHandler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -42,21 +49,112 @@ class DashboardHandler(BaseHTTPRequestHandler):
             self.send_header('Content-type', 'application/json')
             self.send_header('Access-Control-Allow-Origin', '*')
             self.end_headers()
-            recent_events = events[-20:] if events else []
+            
+            # Get real events from agent journals
+            real_events = self.get_real_agent_events()
+            all_events = events + real_events
+            recent_events = all_events[-20:] if all_events else []
             self.wfile.write(json.dumps(recent_events).encode())
         else:
             self.send_response(404)
             self.end_headers()
     
+    def get_real_agent_events(self):
+        """Get real agent events from journaling database"""
+        real_events = []
+        
+        try:
+            if journaling_db_path.exists():
+                with sqlite3.connect(journaling_db_path) as conn:
+                    cursor = conn.execute("""
+                        SELECT title, content, emotion, entry_type, timestamp, importance
+                        FROM journal_entries 
+                        ORDER BY timestamp DESC 
+                        LIMIT 15
+                    """)
+                    
+                    for row in cursor.fetchall():
+                        title, content, emotion, entry_type, timestamp, importance = row
+                        
+                        # Convert to event format
+                        event = {
+                            'id': f'agent_{timestamp}',
+                            'title': f"🤖 {title}",
+                            'description': content[:200] + ('...' if len(content) > 200 else ''),
+                            'timestamp': timestamp,
+                            'category': entry_type,
+                            'status': 'success' if emotion in ['excited', 'satisfied', 'curious'] else 'info',
+                            'emotion': emotion,
+                            'importance': importance
+                        }
+                        real_events.append(event)
+        
+        except Exception as e:
+            print(f"Error getting real events: {e}")
+        
+        return real_events
+    
     def get_current_stats(self):
         uptime = time.time() - stats['uptime_start']
+        
+        # Get real agent stats if available
+        real_stats = self.get_real_agent_stats()
+        
         return {
             **stats,
+            **real_stats,
             'uptime_seconds': uptime,
             'uptime_formatted': self.format_duration(uptime),
             'total_events': len(events),
             'success_rate': (stats['successful_actions'] / max(1, stats['total_actions'])) * 100
         }
+    
+    def get_real_agent_stats(self):
+        """Get real agent statistics from databases"""
+        real_stats = {}
+        
+        try:
+            # Get journaling data
+            if journaling_db_path.exists():
+                with sqlite3.connect(journaling_db_path) as conn:
+                    cursor = conn.execute("SELECT COUNT(*) FROM journal_entries")
+                    journal_count = cursor.fetchone()[0]
+                    real_stats['total_journal_entries'] = journal_count
+                    
+                    # Get recent emotion
+                    cursor = conn.execute(
+                        "SELECT emotion FROM journal_entries ORDER BY timestamp DESC LIMIT 1"
+                    )
+                    result = cursor.fetchone()
+                    if result:
+                        real_stats['current_emotion'] = result[0]
+            
+            # Get memory data
+            if memory_db_path.exists():
+                with sqlite3.connect(memory_db_path) as conn:
+                    cursor = conn.execute("SELECT COUNT(*) FROM experiences")
+                    experience_count = cursor.fetchone()[0]
+                    real_stats['total_experiences'] = experience_count
+            
+            # Get evolution data
+            if evolution_db_path.exists():
+                with sqlite3.connect(evolution_db_path) as conn:
+                    cursor = conn.execute(
+                        "SELECT generation, fitness_score FROM generations ORDER BY generation DESC LIMIT 1"
+                    )
+                    result = cursor.fetchone()
+                    if result:
+                        real_stats['current_generation'] = result[0]
+                        real_stats['fitness_score'] = result[1]
+            
+            # Update status based on real data
+            if real_stats:
+                stats['current_status'] = f"Agent Active - Gen {real_stats.get('current_generation', 0)} - Fitness {real_stats.get('fitness_score', 0):.1f}"
+            
+        except Exception as e:
+            print(f"Error getting real stats: {e}")
+        
+        return real_stats
     
     def format_duration(self, seconds):
         if seconds < 60:
@@ -243,9 +341,8 @@ class DashboardHandler(BaseHTTPRequestHandler):
         <div class="header">
             <h1>🤖 Agent Dashboard - Test Mode</h1>
             <p>Enhanced monitoring system is working!</p>
-            <div class="test-message">
-                ✅ SUCCESS! Your dashboard is loading correctly. 
-                The WebSocket connection issues are FIXED!
+            <div class="test-message" id="connectionMessage">
+                🔄 Connecting to agent data...
             </div>
             <p id="currentStatus">Loading...</p>
         </div>
@@ -270,6 +367,16 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 <div class="status-value" id="totalEvents">--</div>
                 <div class="status-label">Total Events</div>
             </div>
+            
+            <div class="status-card">
+                <div class="status-value" id="currentEmotion">--</div>
+                <div class="status-label">Current Emotion</div>
+            </div>
+            
+            <div class="status-card">
+                <div class="status-value" id="fitnessScore">--</div>
+                <div class="status-label">Fitness Score</div>
+            </div>
         </div>
         
         <div class="events-container">
@@ -292,6 +399,14 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 document.getElementById('totalEvents').textContent = stats.total_events;
                 document.getElementById('currentStatus').textContent = stats.current_status;
                 
+                // Update new fields if available
+                if (stats.current_emotion) {
+                    document.getElementById('currentEmotion').textContent = stats.current_emotion;
+                }
+                if (stats.fitness_score !== undefined) {
+                    document.getElementById('fitnessScore').textContent = stats.fitness_score.toFixed(1);
+                }
+                
                 // Load events
                 const eventsResponse = await fetch('/api/events');
                 const events = await eventsResponse.json();
@@ -300,18 +415,26 @@ class DashboardHandler(BaseHTTPRequestHandler):
                 eventsContainer.innerHTML = '';
                 
                 if (events.length === 0) {
-                    eventsContainer.innerHTML = '<p style="text-align: center; color: #666; padding: 40px;">No events yet. The system is ready to receive agent updates!</p>';
+                    eventsContainer.innerHTML = '<p style="text-align: center; color: #666; padding: 40px;">No real agent data found. Start the autonomous agent to see live consciousness updates!</p>';
                 } else {
                     events.reverse().forEach(event => {
                         const eventElement = document.createElement('div');
                         eventElement.className = `event-item ${event.status || 'info'}`;
                         
-                        const timestamp = new Date(event.timestamp * 1000).toLocaleTimeString();
+                        const timestamp = typeof event.timestamp === 'string' ? 
+                            new Date(event.timestamp).toLocaleTimeString() :
+                            new Date(event.timestamp * 1000).toLocaleTimeString();
+                        
+                        const emotionEmoji = {
+                            'excited': '🎉', 'satisfied': '😊', 'curious': '🤔', 
+                            'focused': '🎯', 'concerned': '😟', 'determined': '💪',
+                            'happy': '😄', 'calm': '😌'
+                        }[event.emotion] || '🤖';
                         
                         eventElement.innerHTML = `
-                            <div class="event-title">${event.title}</div>
+                            <div class="event-title">${event.title} ${event.emotion ? emotionEmoji : ''}</div>
                             <div class="event-description">${event.description}</div>
-                            <div class="event-meta">${event.category} - ${timestamp}</div>
+                            <div class="event-meta">${event.category} - ${timestamp}${event.importance ? ` - Importance: ${event.importance}/10` : ''}</div>
                         `;
                         
                         eventsContainer.appendChild(eventElement);
@@ -328,10 +451,19 @@ class DashboardHandler(BaseHTTPRequestHandler):
         loadData();
         setInterval(loadData, 3000);
         
-        // Add some test events after 2 seconds
+        // Update connection message based on data availability
         setTimeout(() => {
-            console.log('Dashboard loaded successfully! ✅');
-        }, 2000);
+            const messageEl = document.getElementById('connectionMessage');
+            const statsEl = document.getElementById('currentStatus');
+            
+            if (statsEl && statsEl.textContent.includes('Agent Active')) {
+                messageEl.innerHTML = '✅ SUCCESS! Connected to live agent consciousness data!';
+                messageEl.style.background = 'linear-gradient(45deg, #4CAF50, #45a049)';
+            } else {
+                messageEl.innerHTML = '⚠️ Dashboard ready - Start autonomous agent to see live data';
+                messageEl.style.background = 'linear-gradient(45deg, #ff9800, #f57c00)';
+            }
+        }, 3000);
     </script>
 </body>
 </html>
@@ -358,13 +490,16 @@ def add_test_event(title, description, status="success"):
         stats['errors'] += 1
 
 def run_test_dashboard():
-    """Run the test dashboard"""
-    print("🚀 Starting Enhanced Dashboard Test...")
+    """Run the test dashboard with real agent data connection"""
+    print("🚀 Starting Real Agent Dashboard...")
     
-    # Add some test events
-    add_test_event("Dashboard System Started", "Enhanced monitoring dashboard is now running", "success")
-    add_test_event("WebSocket Issues Resolved", "All connection reliability problems have been fixed", "success")
-    add_test_event("Multi-Modal Support Added", "Dashboard now supports Socket.IO, HTTP fallback, and file monitoring", "success")
+    # Check for existing agent data
+    if journaling_db_path.exists():
+        print("📊 Found existing agent journal data")
+        stats['current_status'] = 'Connected to Agent Data'
+    else:
+        print("⚠️  No journal data found - start autonomous agent for live updates")
+        add_test_event("Dashboard Started", "Waiting for agent consciousness data...", "info")
     
     # Start HTTP server
     port = 8080
@@ -378,17 +513,28 @@ def run_test_dashboard():
     except:
         print(f"🌐 Please open http://localhost:{port} in your browser")
     
-    # Add events periodically
-    def add_periodic_events():
-        time.sleep(5)
-        add_test_event("Periodic Check", "System is running smoothly", "success")
-        time.sleep(10)
-        add_test_event("Status Update", "All monitoring channels are operational", "success")
-        time.sleep(15)
-        add_test_event("Test Complete", "Dashboard test completed successfully!", "success")
+    # Monitor for new agent data periodically
+    def monitor_agent_data():
+        last_journal_count = 0
+        while True:
+            try:
+                if journaling_db_path.exists():
+                    with sqlite3.connect(journaling_db_path) as conn:
+                        cursor = conn.execute("SELECT COUNT(*) FROM journal_entries")
+                        current_count = cursor.fetchone()[0]
+                        
+                        if current_count > last_journal_count:
+                            print(f"📝 New journal entries detected: {current_count - last_journal_count}")
+                            last_journal_count = current_count
+                            stats['current_status'] = f'Agent Active - {current_count} journal entries'
+                
+                time.sleep(10)
+            except Exception as e:
+                print(f"Error monitoring agent data: {e}")
+                time.sleep(30)
     
-    event_thread = threading.Thread(target=add_periodic_events, daemon=True)
-    event_thread.start()
+    monitor_thread = threading.Thread(target=monitor_agent_data, daemon=True)
+    monitor_thread.start()
     
     # Handle graceful shutdown
     def signal_handler(sig, frame):
@@ -398,8 +544,9 @@ def run_test_dashboard():
     
     signal.signal(signal.SIGINT, signal_handler)
     
-    print("📊 Dashboard is running with test data!")
-    print("🔄 Refresh the page to see new events")
+    print("📊 Dashboard is running and connected to agent data!")
+    print("🤖 Start the autonomous agent with: uv run python -m src.autonomous_runner")
+    print("🔄 Dashboard auto-refreshes every 3 seconds")
     print("⏳ Press Ctrl+C to stop")
     
     try:

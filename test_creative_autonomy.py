@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent / "src"))
 from src.config import ConfigManager
 from src.core.identity_system import IdentitySystem
 from src.core.goal_system import GoalSystem
-from src.core.autonomous_core import AutonomousCore
+from src.core.enhanced_autonomous_core import EnhancedAutonomousCore
 from src.utils.logger import setup_logging
 
 class MockLLMProvider:

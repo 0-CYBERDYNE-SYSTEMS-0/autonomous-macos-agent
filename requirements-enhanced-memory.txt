@@ -1,0 +1,21 @@
+# Enhanced Memory System Dependencies
+# Add these to your existing requirements.txt
+
+# Semantic search and embeddings
+sentence-transformers>=2.2.2
+faiss-cpu>=1.7.4  # Use faiss-gpu if you have GPU support
+
+# Vector operations
+numpy>=1.21.0
+
+# Optional: Better tokenization (if needed)
+tiktoken>=0.5.0
+
+# Optional: Advanced NLP features
+spacy>=3.4.0
+
+# Optional: Graph database for advanced semantic memory
+neo4j>=5.0.0  # Only if you want to implement graph-based semantic memory
+
+# Optional: Redis for caching (production deployment)
+redis>=4.0.0

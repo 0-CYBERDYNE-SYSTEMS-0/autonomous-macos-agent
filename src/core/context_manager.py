@@ -73,9 +73,9 @@ class ContextManager:
     """Intelligent context management with compression and prioritization"""
     
     def __init__(self, model_name: str = "glm-4.5"):
+        self.logger = logging.getLogger(__name__)
         self.model_type = self._detect_model_type(model_name)
         self.config = MODEL_CONFIGS.get(self.model_type, MODEL_CONFIGS[ModelType.GLM_4_5])
-        self.logger = logging.getLogger(__name__)
         
         # Calculate available tokens after safety margin
         self.max_available_tokens = int(self.config.max_tokens * (1 - self.config.safety_margin))

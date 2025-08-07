@@ -52,11 +52,20 @@ class AppControlConfig(ToolConfig):
     wait_for_apps: bool = True
     app_timeout: int = 10
 
+# Vision tool configuration
+class VisionConfig(ToolConfig):
+    """Configuration for VisionTool (Granite 3.2 Vision via Ollama)"""
+    model: str = "granite3.2-vision:latest"
+    api_base: str = "http://localhost:11434/v1"
+    prompt_prefix: str = "You are the macOS vision assistant. Analyse the screenshot and answer:"
+
+
 class ToolsConfig(BaseModel):
     screenshot: ScreenshotConfig = ScreenshotConfig()
     mouse: MouseConfig = MouseConfig()
     keyboard: KeyboardConfig = KeyboardConfig()
     app_control: AppControlConfig = AppControlConfig()
+    vision: VisionConfig = VisionConfig()
 
 class SafetyConfig(BaseModel):
     max_task_duration: int = 3600

@@ -48,6 +48,38 @@ class GoalSystem:
                 "Provide helpful automation",
                 "Maintain system readiness"
             ],
+            'prosperity_research': [
+                "Conduct automated market trend analysis for emerging opportunities",
+                "Scan investment opportunities within current budget constraints",
+                "Research profitable business models in growing industries",
+                "Analyze competitor strategies and identify market gaps",
+                "Monitor cryptocurrency and digital asset trends",
+                "Research passive income stream opportunities",
+                "Investigate legal revenue generation methods",
+                "Study successful entrepreneurs and their strategies",
+                "Analyze economic indicators and market conditions",
+                "Research high-growth sectors and emerging technologies"
+            ],
+            'value_creation': [
+                "Identify cost-reduction opportunities in current workflows",
+                "Research tools and systems that multiply productivity",
+                "Analyze user's skills for monetization potential",
+                "Create automated systems for recurring revenue",
+                "Build knowledge assets that can be monetized",
+                "Develop intellectual property and content strategies",
+                "Research profitable side business opportunities",
+                "Create value-generating automation workflows"
+            ],
+            'market_intelligence': [
+                "Monitor industry news and disruption signals",
+                "Track venture capital funding patterns",
+                "Analyze startup success and failure patterns",
+                "Research emerging consumer behavior trends",
+                "Study regulatory changes affecting business opportunities",
+                "Monitor supply chain and logistics innovations",
+                "Track technology adoption curves and timing",
+                "Research demographic shifts creating new markets"
+            ],
             'creative_expression': [
                 "Create ASCII art or visual compositions",
                 "Write poetry or creative text",
@@ -225,6 +257,11 @@ class GoalSystem:
         
         # Always include system maintenance
         suitable_categories.append('system_maintenance')
+        
+        # PRIORITY: Always include prosperity-focused goals
+        suitable_categories.append('prosperity_research')
+        suitable_categories.append('value_creation')
+        suitable_categories.append('market_intelligence')
         
         # Add productivity during appropriate times
         temporal = environment.get('temporal', {})

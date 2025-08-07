@@ -12,22 +12,31 @@ import logging
 from pathlib import Path
 from typing import Optional
 
-# Add src directory to path
-sys.path.insert(0, str(Path(__file__).parent))
+# Setup path for both module and script execution
+current_dir = Path(__file__).parent
+project_root = current_dir.parent
 
-# Try relative imports first, fall back to absolute imports
+# Add both src and project root to path
+if str(current_dir) not in sys.path:
+    sys.path.insert(0, str(current_dir))
+if str(project_root) not in sys.path:
+    sys.path.insert(0, str(project_root))
+
+# Import with fallback handling
 try:
+    # Try relative imports first (when used as module)
     from .config import ConfigManager
-    from .core.autonomous_core import AutonomousCore
+    from .core.enhanced_autonomous_core import EnhancedAutonomousCore
     from .utils.logger import setup_logging
     from .utils.safety import SafetyChecker
     from .utils.performance import PerformanceMonitor
 except ImportError:
-    from config import ConfigManager
-    from core.autonomous_core import AutonomousCore
-    from utils.logger import setup_logging
-    from utils.safety import SafetyChecker
-    from utils.performance import PerformanceMonitor
+    # Use absolute imports from project root
+    from src.config import ConfigManager
+    from src.core.enhanced_autonomous_core import EnhancedAutonomousCore
+    from src.utils.logger import setup_logging
+    from src.utils.safety import SafetyChecker
+    from src.utils.performance import PerformanceMonitor
 
 class AutonomousRunner:
     """
@@ -35,10 +44,11 @@ class AutonomousRunner:
     This class handles the startup, monitoring, and lifecycle of the autonomous agent.
     """
     
-    def __init__(self, config_path: str = "config.yaml", use_qwen3_coder: bool = False, use_glm45: bool = False):
+    def __init__(self, config_path: str = "config.yaml", use_qwen3_coder: bool = False, use_glm45: bool = False, use_gpt5_nano: bool = False):
         self.config_path = config_path
         self.use_qwen3_coder = use_qwen3_coder
         self.use_glm45 = use_glm45
+        self.use_gpt5_nano = use_gpt5_nano
         self.autonomous_core = None
         self.performance_monitor = None
         self.running = False
@@ -83,9 +93,13 @@ class AutonomousRunner:
             # Override config for GLM-4.5 if requested
             if self.use_glm45:
                 self._configure_glm45(config)
+                
+            # Override config for GPT-5-nano if requested
+            if self.use_gpt5_nano:
+                self._configure_gpt5_nano(config)
             
-            # Initialize autonomous core
-            self.autonomous_core = AutonomousCore(config)
+            # Initialize enhanced autonomous core
+            self.autonomous_core = EnhancedAutonomousCore(config)
             
             self.logger.info("✅ Autonomous Agent initialized successfully")
             return True
@@ -116,8 +130,9 @@ class AutonomousRunner:
             # Start autonomous operation
             self.logger.info("🚀 Starting autonomous operation...")
             
-            # Run the autonomous core
-            self.autonomous_core.run_autonomously()
+            # Run the enhanced autonomous core (async)
+            import asyncio
+            asyncio.run(self.autonomous_core.run_autonomously())
             
         except KeyboardInterrupt:
             self.logger.info("Autonomous operation interrupted by user")
@@ -130,10 +145,11 @@ class AutonomousRunner:
         """Print startup banner"""
         banner = """
         ╔═══════════════════════════════════════════════════════════════╗
-        ║                   🤖 AUTONOMOUS MACOS AGENT 🤖                ║
+        ║              🧠 ENHANCED AUTONOMOUS MACOS AGENT 🤖             ║
         ╠═══════════════════════════════════════════════════════════════╣
-        ║  Status: AWAKENING                                            ║
-        ║  Mode: FULLY AUTONOMOUS                                       ║
+        ║  Status: AWAKENING WITH ENHANCED MEMORY                       ║
+        ║  Mode: FULLY AUTONOMOUS + HIERARCHICAL MEMORY                 ║
+        ║  Memory: INFINITE CONTEXT CAPABILITY                          ║
         ║  Safety: ENABLED                                              ║
         ║  Human Oversight: MINIMAL                                     ║
         ╚═══════════════════════════════════════════════════════════════╝
@@ -188,7 +204,11 @@ class AutonomousRunner:
         self.running = False
         
         if self.autonomous_core:
-            self.autonomous_core.stop()
+            # Enhanced core has different stop mechanism
+            if hasattr(self.autonomous_core, 'running'):
+                self.autonomous_core.running = False
+            elif hasattr(self.autonomous_core, 'stop'):
+                self.autonomous_core.stop()
     
     def _shutdown(self):
         """Shutdown the autonomous agent"""
@@ -201,9 +221,20 @@ class AutonomousRunner:
         if self.performance_monitor:
             self.performance_monitor.stop_monitoring()
         
-        # Shutdown autonomous core
+        # Shutdown enhanced autonomous core
         if self.autonomous_core:
-            self.autonomous_core.stop()
+            # Enhanced core uses async shutdown
+            import asyncio
+            if hasattr(self.autonomous_core, '_enhanced_shutdown'):
+                try:
+                    asyncio.run(self.autonomous_core._enhanced_shutdown())
+                except Exception as e:
+                    if self.logger:
+                        self.logger.error(f"Error during enhanced shutdown: {e}")
+            else:
+                # Fallback to regular stop if available
+                if hasattr(self.autonomous_core, 'stop'):
+                    self.autonomous_core.stop()
         
         if self.logger:
             self.logger.info("✅ Autonomous Agent shutdown complete")
@@ -253,6 +284,27 @@ class AutonomousRunner:
         else:
             self.logger.error("OpenRouter provider not found in configuration")
             raise ValueError("OpenRouter provider not configured in config.yaml")
+    
+    def _configure_gpt5_nano(self, config):
+        """Configure the system to use GPT-5-nano via OpenAI"""
+        self.logger.info("🔧 Configuring GPT-5-nano profile...")
+        
+        # Update existing OpenAI GPT-5-nano provider config
+        if hasattr(config.llm, 'providers') and 'openai_gpt5_nano' in config.llm.providers:
+            gpt5_nano_config = config.llm.providers['openai_gpt5_nano']
+            
+            # Configure GPT-5-nano settings
+            gpt5_nano_config.enabled = True
+            gpt5_nano_config.model = "gpt-5-nano"
+            # api_key will be loaded from environment variable
+            
+            # Set as default provider
+            config.llm.default_provider = "openai_gpt5_nano"
+            
+            self.logger.info("✅ GPT-5-nano profile configured")
+        else:
+            self.logger.error("OpenAI GPT-5-nano provider not found in configuration")
+            raise ValueError("OpenAI GPT-5-nano provider not configured in config.yaml")
 
 def main():
     """Main entry point for autonomous operation"""
@@ -286,6 +338,11 @@ def main():
         action="store_true",
         help="Use GLM-4.5 model via OpenRouter"
     )
+    parser.add_argument(
+        "--gpt5-nano",
+        action="store_true",
+        help="Use GPT-5-nano model via OpenAI"
+    )
     
     args = parser.parse_args()
     
@@ -315,7 +372,8 @@ def main():
     runner = AutonomousRunner(
         config_path=args.config, 
         use_qwen3_coder=args.qwen3_coder,
-        use_glm45=args.glm45
+        use_glm45=args.glm45,
+        use_gpt5_nano=getattr(args, 'gpt5_nano', False)
     )
     runner.run()
 

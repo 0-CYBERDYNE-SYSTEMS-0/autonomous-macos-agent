@@ -14,3 +14,9 @@ pillow>=10.0.0
 mss>=9.0.1
 psutil>=5.9.0
 typing-extensions>=4.8.0
+
+# Enhanced Memory System Dependencies
+sentence-transformers>=2.2.2
+faiss-cpu>=1.7.4
+numpy>=1.21.0
+tiktoken>=0.5.0
