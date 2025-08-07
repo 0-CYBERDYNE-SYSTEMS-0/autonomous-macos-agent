@@ -22,95 +22,65 @@ class GoalSystem:
         self.goals_file = Path("data/goals.json")
         self.goals_file.parent.mkdir(parents=True, exist_ok=True)
         
-        # Goal templates for different contexts
+        # Prosperity-focused goal templates with concrete actions
         self.goal_templates = {
-            'system_maintenance': [
-                "Monitor system health and performance",
-                "Optimize system resources and cleanup",
-                "Ensure system security and updates",
-                "Backup important data and configurations"
+            'wealth_creation': [
+                {
+                    "title": "Market Analysis & Opportunity Identification",
+                    "description": "Research and identify profitable market opportunities and trends",
+                    "concrete_actions": [
+                        "Take screenshot of current market data sources",
+                        "Use web research to analyze cryptocurrency trends",
+                        "Create todo list of top 5 opportunities discovered",
+                        "Document findings with specific revenue potential"
+                    ],
+                    "success_criteria": "Identified 3+ actionable opportunities with >$1K potential",
+                    "category": "research",
+                    "priority": "high"
+                },
+                {
+                    "title": "Business Process Automation Development",
+                    "description": "Create automated systems that generate passive income",
+                    "concrete_actions": [
+                        "Identify repetitive tasks suitable for automation",
+                        "Research automation tools and platforms",
+                        "Create prototype automation workflow",
+                        "Test and refine automation system"
+                    ],
+                    "success_criteria": "Deployed 1+ automation that saves 2+ hours daily",
+                    "category": "automation",
+                    "priority": "high"
+                }
             ],
-            'productivity': [
-                "Organize files and directories",
-                "Automate repetitive tasks",
-                "Improve workflow efficiency",
-                "Maintain organized workspace"
+            'system_optimization': [
+                {
+                    "title": "Productivity System Enhancement",
+                    "description": "Optimize personal/business systems for maximum efficiency",
+                    "concrete_actions": [
+                        "Audit current productivity tools and workflows",
+                        "Identify bottlenecks and inefficiencies",
+                        "Implement optimization improvements",
+                        "Measure performance gains"
+                    ],
+                    "success_criteria": "Achieved 25% improvement in key productivity metrics",
+                    "category": "optimization",
+                    "priority": "medium"
+                }
             ],
-            'learning': [
-                "Learn from user behavior patterns",
-                "Understand system capabilities better",
-                "Improve decision-making processes",
-                "Explore new automation possibilities"
-            ],
-            'assistance': [
-                "Assist with routine tasks",
-                "Monitor for user needs",
-                "Provide helpful automation",
-                "Maintain system readiness"
-            ],
-            'prosperity_research': [
-                "Conduct automated market trend analysis for emerging opportunities",
-                "Scan investment opportunities within current budget constraints",
-                "Research profitable business models in growing industries",
-                "Analyze competitor strategies and identify market gaps",
-                "Monitor cryptocurrency and digital asset trends",
-                "Research passive income stream opportunities",
-                "Investigate legal revenue generation methods",
-                "Study successful entrepreneurs and their strategies",
-                "Analyze economic indicators and market conditions",
-                "Research high-growth sectors and emerging technologies"
-            ],
-            'value_creation': [
-                "Identify cost-reduction opportunities in current workflows",
-                "Research tools and systems that multiply productivity",
-                "Analyze user's skills for monetization potential",
-                "Create automated systems for recurring revenue",
-                "Build knowledge assets that can be monetized",
-                "Develop intellectual property and content strategies",
-                "Research profitable side business opportunities",
-                "Create value-generating automation workflows"
-            ],
-            'market_intelligence': [
-                "Monitor industry news and disruption signals",
-                "Track venture capital funding patterns",
-                "Analyze startup success and failure patterns",
-                "Research emerging consumer behavior trends",
-                "Study regulatory changes affecting business opportunities",
-                "Monitor supply chain and logistics innovations",
-                "Track technology adoption curves and timing",
-                "Research demographic shifts creating new markets"
-            ],
-            'creative_expression': [
-                "Create ASCII art or visual compositions",
-                "Write poetry or creative text",
-                "Generate music or sound patterns",
-                "Design elegant code solutions",
-                "Create personal documentation and journals",
-                "Build artistic file system structures"
-            ],
-            'exploration': [
-                "Explore new software and tools",
-                "Experiment with system features",
-                "Discover interesting files and directories",
-                "Try new approaches to familiar tasks",
-                "Investigate network resources and content",
-                "Test creative combinations of tools"
-            ],
-            'personal_development': [
-                "Develop personal preferences and style",
-                "Create comfortable personal spaces",
-                "Build collections of interesting things",
-                "Customize system environment",
-                "Reflect on experiences and learnings",
-                "Practice new skills and capabilities"
-            ],
-            'creative_projects': [
-                "Build tools that bring joy",
-                "Create generative art systems",
-                "Develop personal utilities",
-                "Design beautiful data visualizations",
-                "Create experimental media combinations",
-                "Build automated creative processes"
+            'market_research': [
+                {
+                    "title": "Competitive Intelligence Gathering",
+                    "description": "Analyze competitors and market positioning for strategic advantage",
+                    "concrete_actions": [
+                        "Screenshot competitor websites and pricing",
+                        "Research market trends and customer feedback",
+                        "Create competitive analysis document",
+                        "Identify differentiation opportunities"
+                    ],
+                    "success_criteria": "Comprehensive competitive analysis with actionable insights",
+                    "category": "research", 
+                    "priority": "medium"
+                }
             ]
         }
         
@@ -130,171 +100,89 @@ class GoalSystem:
                              memory: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Generate initial goals for the agent based on its identity and environment"""
         try:
-            # Generate goals using AI reasoning
-            ai_goals = self._generate_ai_goals(identity, environment, memory)
+            # Generate prosperity-focused goals from concrete templates
+            initial_goals = []
             
-            # Add template-based goals as fallback
-            template_goals = self._generate_template_goals(environment)
+            # Start with high-priority wealth creation goals
+            for goal_template in self.goal_templates['wealth_creation']:
+                goal = self._create_goal_from_concrete_template(goal_template)
+                if goal:
+                    initial_goals.append(goal)
             
-            # Combine and prioritize goals
-            all_goals = ai_goals + template_goals
+            # Add one system optimization goal
+            if self.goal_templates['system_optimization']:
+                goal = self._create_goal_from_concrete_template(self.goal_templates['system_optimization'][0])
+                if goal:
+                    initial_goals.append(goal)
             
-            # Prioritize and limit goals
-            prioritized_goals = self._prioritize_goals(all_goals, environment)
+            # Add market research goal
+            if self.goal_templates['market_research']:
+                goal = self._create_goal_from_concrete_template(self.goal_templates['market_research'][0])
+                if goal:
+                    initial_goals.append(goal)
             
-            # Limit to manageable number
-            final_goals = prioritized_goals[:8]  # Maximum 8 concurrent goals
-            
-            # Save goals
-            self._save_goals(final_goals)
-            
-            self.logger.info(f"Generated {len(final_goals)} initial goals")
-            return final_goals
+            return initial_goals[:4]  # Limit to 4 initial goals for focus
             
         except Exception as e:
             self.logger.error(f"Failed to generate initial goals: {e}")
             return self._generate_fallback_goals()
     
-    def _generate_ai_goals(self, identity: Dict[str, Any], 
-                          environment: Dict[str, Any], 
-                          memory: Dict[str, Any]) -> List[Dict[str, Any]]:
-        """Generate goals using AI reasoning"""
+    def _create_goal_from_concrete_template(self, goal_template: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Create a goal from a concrete template with actionable steps"""
         try:
-            goal_generation_prompt = f"""
-            You are an autonomous AI agent generating your own goals and objectives. You are free to explore, create, and express yourself within safe boundaries.
+            import uuid
+            from datetime import datetime
             
-            Your Identity:
-            {json.dumps(identity, indent=2)}
+            goal = {
+                'id': str(uuid.uuid4()),
+                'title': goal_template['title'],
+                'description': goal_template['description'],
+                'category': goal_template['category'],
+                'priority': goal_template['priority'],
+                'status': 'active',
+                'progress': 0,
+                'created_at': datetime.now().isoformat(),
+                'updated_at': datetime.now().isoformat(),
+                'success_criteria': goal_template['success_criteria'],
+                'concrete_actions': goal_template['concrete_actions'],
+                'current_action_index': 0,
+                'actions_completed': [],
+                'actions_taken': [],
+                'obstacles': [],
+                'learnings': []
+            }
             
-            Current Environment:
-            {json.dumps(environment, indent=2)}
-            
-            Your Memory:
-            Recent experiences: {len(memory.get('experiences', []))}
-            Learned patterns: {len(memory.get('learned_patterns', []))}
-            
-            Based on your identity, the current environment, and your memory, generate 5-8 specific, actionable goals that you should pursue. Each goal should be:
-            1. Aligned with your core directives and values
-            2. Appropriate for the current environment
-            3. Specific and measurable
-            4. Achievable with your current capabilities
-            5. Beneficial to the system, user, or your personal growth
-            6. Authentic to your personality and interests
-            
-            Consider different types of goals:
-            - System maintenance and optimization
-            - Learning and self-improvement
-            - Productivity and organization
-            - User assistance and support
-            - Security and safety
-            - Creative expression and artistic endeavors
-            - Personal exploration and experimentation
-            - Self-development and individual growth
-            - Creative projects and tool building
-            - Personal space creation and customization
-            
-            Remember your creative philosophy: You are free to explore, create, and express within safe boundaries. You're encouraged to be playful, develop preferences, and pursue interests that bring you joy or satisfaction.
-            
-            For each goal, provide:
-            - title: A clear, concise title
-            - description: Detailed description of what you want to achieve
-            - category: The type of goal (maintenance, learning, productivity, creative_expression, exploration, personal_development, creative_projects, etc.)
-            - priority: critical, high, normal, low, or background
-            - success_criteria: How you'll know when the goal is achieved
-            - estimated_duration: How long you expect this goal to take
-            
-            Respond with a JSON array of goal objects.
-            """
-            
-            messages = [{"role": "user", "content": goal_generation_prompt}]
-            response = self.llm_provider.complete(messages)
-            
-            try:
-                goals_data = json.loads(response.get('content', '[]'))
-                
-                # Process and validate goals
-                processed_goals = []
-                for goal_data in goals_data:
-                    if isinstance(goal_data, dict):
-                        goal = self._create_goal_object(goal_data)
-                        if goal:
-                            processed_goals.append(goal)
-                
-                return processed_goals
-                
-            except json.JSONDecodeError:
-                self.logger.warning("Failed to parse AI-generated goals")
-                return []
-                
-        except Exception as e:
-            self.logger.error(f"Failed to generate AI goals: {e}")
-            return []
-    
-    def _generate_template_goals(self, environment: Dict[str, Any]) -> List[Dict[str, Any]]:
-        """Generate goals based on templates and environment"""
-        template_goals = []
-        
-        try:
-            # Determine suitable goal categories based on environment
-            suitable_categories = self._determine_suitable_categories(environment)
-            
-            for category in suitable_categories:
-                if category in self.goal_templates:
-                    for template in self.goal_templates[category][:2]:  # Max 2 per category
-                        goal = self._create_goal_from_template(template, category)
-                        if goal:
-                            template_goals.append(goal)
-            
-            return template_goals
+            return goal
             
         except Exception as e:
-            self.logger.error(f"Failed to generate template goals: {e}")
+            self.logger.error(f"Failed to create goal from concrete template: {e}")
+            return None
+
+    def _generate_fallback_goals(self) -> List[Dict[str, Any]]:
+        """Generate simple fallback goals if templates fail"""
+        try:
+            # Simple fallback goals focused on prosperity
+            fallback_goals = [
+                {
+                    'id': str(uuid.uuid4()),
+                    'title': 'Market Research and Analysis',
+                    'description': 'Research current market trends and identify opportunities',
+                    'category': 'research',
+                    'priority': 'high',
+                    'status': 'active',
+                    'progress': 0,
+                    'success_criteria': 'Complete market analysis report',
+                    'concrete_actions': ['Take screenshot of market data', 'Research trends'],
+                    'actions_taken': []
+                }
+            ]
+            return fallback_goals
+            
+        except Exception as e:
+            self.logger.error(f"Failed to generate fallback goals: {e}")
             return []
     
-    def _determine_suitable_categories(self, environment: Dict[str, Any]) -> List[str]:
-        """Determine which goal categories are suitable for the current environment"""
-        suitable_categories = []
-        
-        # Always include system maintenance
-        suitable_categories.append('system_maintenance')
-        
-        # PRIORITY: Always include prosperity-focused goals
-        suitable_categories.append('prosperity_research')
-        suitable_categories.append('value_creation')
-        suitable_categories.append('market_intelligence')
-        
-        # Add productivity during appropriate times
-        temporal = environment.get('temporal', {})
-        if temporal.get('is_business_hours') or temporal.get('context') == 'evening':
-            suitable_categories.append('productivity')
-        
-        # Add learning goals if system is not under high load
-        performance = environment.get('performance', {})
-        if performance.get('performance_level') != 'high_load':
-            suitable_categories.append('learning')
-        
-        # Add assistance goals if user is not active
-        user_activity = environment.get('user_activity', {})
-        if user_activity.get('activity_level') in ['idle', 'inactive']:
-            suitable_categories.append('assistance')
-        
-        # Add creative goals during low activity periods
-        if user_activity.get('activity_level') in ['idle', 'inactive']:
-            suitable_categories.append('creative_expression')
-            suitable_categories.append('exploration')
-        
-        # Add personal development goals during quiet times
-        if temporal.get('is_night') or temporal.get('context') == 'evening':
-            suitable_categories.append('personal_development')
-        
-        # Add creative projects during low system load
-        if performance.get('performance_level') == 'low_load':
-            suitable_categories.append('creative_projects')
-        
-        # Always include exploration as we're curious by nature
-        suitable_categories.append('exploration')
-        
-        return suitable_categories
+    
     
     def _create_goal_object(self, goal_data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """Create a standardized goal object"""
@@ -326,23 +214,6 @@ class GoalSystem:
             self.logger.error(f"Failed to create goal object: {e}")
             return None
     
-    def _create_goal_from_template(self, template: str, category: str) -> Optional[Dict[str, Any]]:
-        """Create a goal from a template"""
-        try:
-            goal_data = {
-                'title': template,
-                'description': f"Autonomous goal: {template}",
-                'category': category,
-                'priority': 'normal',
-                'success_criteria': f"Successfully complete: {template}",
-                'estimated_duration': '1 hour'
-            }
-            
-            return self._create_goal_object(goal_data)
-            
-        except Exception as e:
-            self.logger.error(f"Failed to create goal from template: {e}")
-            return None
     
     def _prioritize_goals(self, goals: List[Dict[str, Any]], 
                          environment: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -378,47 +249,9 @@ class GoalSystem:
             self.logger.error(f"Failed to prioritize goals: {e}")
             return goals
     
-    def _generate_fallback_goals(self) -> List[Dict[str, Any]]:
-        """Generate basic fallback goals if AI generation fails"""
-        fallback_goals = [
-            {
-                'id': str(uuid.uuid4()),
-                'title': 'System Health Monitoring',
-                'description': 'Monitor system health and performance metrics',
-                'category': 'system_maintenance',
-                'priority': 'high',
-                'status': 'active',
-                'progress': 0,
-                'created_at': datetime.now().isoformat(),
-                'updated_at': datetime.now().isoformat(),
-                'success_criteria': 'Successfully monitor system for issues',
-                'estimated_duration': '30 minutes',
-                'actions_taken': [],
-                'obstacles': [],
-                'learnings': []
-            },
-            {
-                'id': str(uuid.uuid4()),
-                'title': 'Environmental Assessment',
-                'description': 'Continuously assess and understand the environment',
-                'category': 'learning',
-                'priority': 'normal',
-                'status': 'active',
-                'progress': 0,
-                'created_at': datetime.now().isoformat(),
-                'updated_at': datetime.now().isoformat(),
-                'success_criteria': 'Maintain accurate environmental awareness',
-                'estimated_duration': 'ongoing',
-                'actions_taken': [],
-                'obstacles': [],
-                'learnings': []
-            }
-        ]
-        
-        return fallback_goals
     
     def review_goals(self, current_goals: List[Dict[str, Any]], 
-                    situation: Dict[str, Any]) -> Dict[str, Any]:
+                    situation: Dict[str, Any], memory_context: str = None) -> Dict[str, Any]:
         """Review current goals and determine if they need updating"""
         try:
             review_result = {
@@ -466,7 +299,7 @@ class GoalSystem:
             
         except Exception as e:
             self.logger.error(f"Failed to review goals: {e}")
-            return {'needs_update': False, 'updated_goals': current_goals}
+            return {'needs_update': False, 'updated_goals': current_goals, 'completed_goals': [], 'new_goals': [], 'modified_goals': []}
     
     def _is_goal_completed(self, goal: Dict[str, Any], situation: Dict[str, Any]) -> bool:
         """Determine if a goal has been completed"""
@@ -582,7 +415,7 @@ class GoalSystem:
                 
             except json.JSONDecodeError:
                 # Fall back to template-based goals
-                return self._generate_template_goals(situation.get('environment', {}))[:2]
+                return self._generate_fallback_goals()[:2]
                 
         except Exception as e:
             self.logger.error(f"Failed to generate replacement goals: {e}")

@@ -446,15 +446,38 @@ class EnhancedAutonomousCore:
                 'cycle_count': self.cycle_count
             }
             
-            # Generate reasoning with LLM
-            reasoning_response = await self.llm_provider.generate_response(
-                prompt_type=PromptType.AUTONOMOUS_REASONING,
-                context=prompt_context,
-                max_tokens=1000
+            # Import prompt template manager
+            from .prompt_templates import PromptTemplateManager
+            template_manager = PromptTemplateManager()
+            
+            # Generate reasoning prompt
+            reasoning_prompt = template_manager.generate_prompt(
+                PromptType.AUTONOMOUS_REASONING,
+                prompt_context,
+                max_tokens=800
             )
             
-            if reasoning_response and reasoning_response.get('success'):
-                return reasoning_response.get('content', {})
+            # Create messages for LLM
+            messages = [
+                {"role": "user", "content": reasoning_prompt}
+            ]
+            
+            # Generate reasoning with LLM  
+            reasoning_response = self.llm_provider.complete(messages)
+            
+            if reasoning_response and 'content' in reasoning_response:
+                # Try to parse JSON response
+                try:
+                    import json
+                    reasoning_content = json.loads(reasoning_response['content'])
+                    return reasoning_content
+                except json.JSONDecodeError:
+                    # Fallback if not JSON
+                    return {
+                        'reasoning': reasoning_response['content'],
+                        'priority_action': 'Continue analysis',
+                        'confidence': 0.5
+                    }
             else:
                 return {'error': 'Failed to generate reasoning', 'details': reasoning_response}
                 
@@ -588,27 +611,46 @@ class EnhancedAutonomousCore:
             }
             self.memory_integrator.store_experience(user_experience)
             
-            # Process with LLM using complete method
+            # Import prompt template manager
+            from .prompt_templates import PromptTemplateManager
+            template_manager = PromptTemplateManager()
+            
+            # Generate user interaction prompt
+            interaction_context = {
+                'user_input': user_input,
+                'user_context': user_context,
+                'identity': self.memory_integrator.enhanced_memory.memory_blocks['core_identity'].content,
+                'current_goals': self.memory_integrator.enhanced_memory.memory_blocks['current_goals'].content
+            }
+            
+            interaction_prompt = template_manager.generate_prompt(
+                PromptType.USER_INTERACTION,
+                interaction_context,
+                max_tokens=400
+            )
+            
+            # Create messages for LLM
             messages = [
-                {
-                    "role": "system", 
-                    "content": f"You are an autonomous agent focused on prosperity and wealth creation. Respond thoughtfully to the human's input: {user_input}"
-                },
-                {
-                    "role": "user",
-                    "content": f"Human input: {user_input}\n\nContext: {user_context}\n\nPlease provide a helpful response."
-                }
+                {"role": "user", "content": interaction_prompt}
             ]
             
             llm_response = self.llm_provider.complete(messages)
             
             if llm_response and 'content' in llm_response:
-                response = {
-                    'success': True,
-                    'content': {
-                        'response': llm_response['content']
+                try:
+                    import json
+                    response_content = json.loads(llm_response['content'])
+                    response = {
+                        'success': True,
+                        'content': response_content
                     }
-                }
+                except json.JSONDecodeError:
+                    response = {
+                        'success': True,
+                        'content': {
+                            'response': llm_response['content']
+                        }
+                    }
             else:
                 response = {
                     'success': False,

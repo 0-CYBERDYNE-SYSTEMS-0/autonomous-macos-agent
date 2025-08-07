@@ -7,6 +7,7 @@ from .keyboard import KeyboardTool
 from .app_control import AppControlTool
 from .vision import VisionTool
 from .web_research import WebResearchTool
+from .todo_write import TodoWriteTool
 
 class ToolManager:
     """Manages all available tools and their execution"""
@@ -25,7 +26,8 @@ class ToolManager:
             'keyboard': self.config.tools.keyboard.dict(),
             'app_control': self.config.tools.app_control.dict(),
             'vision': self.config.tools.vision.dict(),
-            'web_research': getattr(self.config.tools, 'web_research', {'enabled': True}).dict() if hasattr(getattr(self.config.tools, 'web_research', {}), 'dict') else {'enabled': True}
+            'web_research': getattr(self.config.tools, 'web_research', {'enabled': True}).dict() if hasattr(getattr(self.config.tools, 'web_research', {}), 'dict') else {'enabled': True},
+            'todo_write': {'enabled': True}  # Always enable TodoWrite for task management
         }
         
         # Initialize tools
@@ -71,6 +73,14 @@ class ToolManager:
                 self.logger.info("Web research tool initialized")
         except Exception as e:
             self.logger.error(f"Failed to initialize web research tool: {e}")
+        
+        # TodoWrite tool (always enabled for task management)
+        try:
+            if tool_configs['todo_write']['enabled']:
+                self.tools['todo_write'] = TodoWriteTool(tool_configs['todo_write'])
+                self.logger.info("TodoWrite tool initialized")
+        except Exception as e:
+            self.logger.error(f"Failed to initialize TodoWrite tool: {e}")
         
         self.logger.info(f"Tool manager initialized with {len(self.tools)} tools")
     
