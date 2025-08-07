@@ -44,11 +44,12 @@ class AutonomousRunner:
     This class handles the startup, monitoring, and lifecycle of the autonomous agent.
     """
     
-    def __init__(self, config_path: str = "config.yaml", use_qwen3_coder: bool = False, use_glm45: bool = False, use_gpt5_nano: bool = False):
+    def __init__(self, config_path: str = "config.yaml", use_qwen3_coder: bool = False, use_glm45: bool = False, use_gpt5_nano: bool = False, use_gpt5_mini: bool = False):
         self.config_path = config_path
         self.use_qwen3_coder = use_qwen3_coder
         self.use_glm45 = use_glm45
         self.use_gpt5_nano = use_gpt5_nano
+        self.use_gpt5_mini = use_gpt5_mini
         self.autonomous_core = None
         self.performance_monitor = None
         self.running = False
@@ -97,6 +98,10 @@ class AutonomousRunner:
             # Override config for GPT-5-nano if requested
             if self.use_gpt5_nano:
                 self._configure_gpt5_nano(config)
+                
+            # Override config for GPT-5-mini if requested
+            if self.use_gpt5_mini:
+                self._configure_gpt5_mini(config)
             
             # Initialize enhanced autonomous core
             self.autonomous_core = EnhancedAutonomousCore(config)
@@ -305,6 +310,27 @@ class AutonomousRunner:
         else:
             self.logger.error("OpenAI GPT-5-nano provider not found in configuration")
             raise ValueError("OpenAI GPT-5-nano provider not configured in config.yaml")
+    
+    def _configure_gpt5_mini(self, config):
+        """Configure the system to use GPT-5-mini via OpenAI"""
+        self.logger.info("🔧 Configuring GPT-5-mini profile...")
+        
+        # Update existing OpenAI GPT-5-mini provider config
+        if hasattr(config.llm, 'providers') and 'openai_gpt5_mini' in config.llm.providers:
+            gpt5_mini_config = config.llm.providers['openai_gpt5_mini']
+            
+            # Configure GPT-5-mini settings
+            gpt5_mini_config.enabled = True
+            gpt5_mini_config.model = "gpt-5-mini"
+            # api_key will be loaded from environment variable
+            
+            # Set as default provider
+            config.llm.default_provider = "openai_gpt5_mini"
+            
+            self.logger.info("✅ GPT-5-mini profile configured")
+        else:
+            self.logger.error("OpenAI GPT-5-mini provider not found in configuration")
+            raise ValueError("OpenAI GPT-5-mini provider not configured in config.yaml")
 
 def main():
     """Main entry point for autonomous operation"""
@@ -343,6 +369,11 @@ def main():
         action="store_true",
         help="Use GPT-5-nano model via OpenAI"
     )
+    parser.add_argument(
+        "--gpt5-mini",
+        action="store_true",
+        help="Use GPT-5-mini model via OpenAI"
+    )
     
     args = parser.parse_args()
     
@@ -373,7 +404,8 @@ def main():
         config_path=args.config, 
         use_qwen3_coder=args.qwen3_coder,
         use_glm45=args.glm45,
-        use_gpt5_nano=getattr(args, 'gpt5_nano', False)
+        use_gpt5_nano=getattr(args, 'gpt5_nano', False),
+        use_gpt5_mini=getattr(args, 'gpt5_mini', False)
     )
     runner.run()
 

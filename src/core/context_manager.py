@@ -18,6 +18,9 @@ class ModelType(Enum):
     """Supported model types with their characteristics"""
     GPT_4 = "gpt-4"
     GPT_4_TURBO = "gpt-4-turbo"  
+    GPT_5 = "gpt-5"
+    GPT_5_NANO = "gpt-5-nano"
+    GPT_5_MINI = "gpt-5-mini"
     CLAUDE_3_SONNET = "claude-3-sonnet"
     CLAUDE_3_OPUS = "claude-3-opus"
     GLM_4_5 = "glm-4.5"
@@ -35,6 +38,9 @@ class ModelConfig:
 MODEL_CONFIGS = {
     ModelType.GPT_4: ModelConfig(8192, 0.25),
     ModelType.GPT_4_TURBO: ModelConfig(128000, 0.25),
+    ModelType.GPT_5: ModelConfig(131072, 0.25),  # GPT-5 full model
+    ModelType.GPT_5_NANO: ModelConfig(131072, 0.25),  # GPT-5-nano (fastest/cheapest)
+    ModelType.GPT_5_MINI: ModelConfig(131072, 0.25),  # GPT-5-mini (mid-tier)
     ModelType.CLAUDE_3_SONNET: ModelConfig(200000, 0.25),
     ModelType.CLAUDE_3_OPUS: ModelConfig(200000, 0.25), 
     ModelType.GLM_4_5: ModelConfig(131072, 0.3),  # More conservative for GLM
@@ -87,7 +93,14 @@ class ContextManager:
         """Detect model type from model name"""
         model_lower = model_name.lower()
         
-        if "gpt-4-turbo" in model_lower:
+        # GPT-5 model detection (most specific first)
+        if "gpt-5-nano" in model_lower:
+            return ModelType.GPT_5_NANO
+        elif "gpt-5-mini" in model_lower:
+            return ModelType.GPT_5_MINI
+        elif "gpt-5" in model_lower:
+            return ModelType.GPT_5
+        elif "gpt-4-turbo" in model_lower:
             return ModelType.GPT_4_TURBO
         elif "gpt-4" in model_lower:
             return ModelType.GPT_4
@@ -102,8 +115,8 @@ class ContextManager:
         elif "qwen" in model_lower:
             return ModelType.QWEN_2_5
         else:
-            self.logger.warning(f"Unknown model {model_name}, defaulting to GLM-4.5 config")
-            return ModelType.GLM_4_5
+            self.logger.warning(f"Unknown model {model_name}, defaulting to GPT-5-nano config")
+            return ModelType.GPT_5_NANO
     
     def estimate_tokens(self, text: str) -> int:
         """Estimate token count for text"""
