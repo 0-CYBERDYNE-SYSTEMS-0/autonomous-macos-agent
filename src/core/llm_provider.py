@@ -95,6 +95,9 @@ class LLMProvider:
         """Complete a conversation with fallback handling"""
         model_name = model or self.config.llm.default_provider
         
+        # Convert parameters for GPT-5 models
+        kwargs = self._convert_gpt5_parameters(model_name, kwargs)
+        
         # Try primary model
         try:
             if self.router:
@@ -119,14 +122,17 @@ class LLMProvider:
                 try:
                     self.logger.info(f"Trying fallback provider: {fallback_provider}")
                     
+                    # Convert parameters for GPT-5 fallback models too
+                    fallback_kwargs = self._convert_gpt5_parameters(fallback_provider, kwargs)
+                    
                     if self.router:
                         response = self.router.completion(
                             model=fallback_provider,
                             messages=messages,
-                            **kwargs
+                            **fallback_kwargs
                         )
                     else:
-                        response = self._direct_completion(fallback_provider, messages, **kwargs)
+                        response = self._direct_completion(fallback_provider, messages, **fallback_kwargs)
                     
                     return self._format_response(response)
                     
@@ -205,6 +211,38 @@ class LLMProvider:
                 "usage": None,
                 "finish_reason": "error"
             }
+    
+    def _convert_gpt5_parameters(self, model_name: str, kwargs: Dict[str, Any]) -> Dict[str, Any]:
+        """Convert parameters for GPT-5 models to use correct API format"""
+        # Check if this is a GPT-5 model
+        is_gpt5_model = self._is_gpt5_model(model_name)
+        
+        if not is_gpt5_model:
+            return kwargs
+        
+        # Copy kwargs to avoid modifying original
+        converted_kwargs = kwargs.copy()
+        
+        # Convert max_tokens to max_completion_tokens for GPT-5
+        if 'max_tokens' in converted_kwargs:
+            converted_kwargs['max_completion_tokens'] = converted_kwargs.pop('max_tokens')
+        
+        # Add default GPT-5 parameters if not specified
+        if 'verbosity' not in converted_kwargs:
+            converted_kwargs['verbosity'] = 'medium'  # Default verbosity
+        
+        if 'reasoning_effort' not in converted_kwargs:
+            converted_kwargs['reasoning_effort'] = 'medium'  # Default reasoning effort
+        
+        return converted_kwargs
+    
+    def _is_gpt5_model(self, model_name: str) -> bool:
+        """Check if the model is a GPT-5 variant"""
+        gpt5_models = [
+            'gpt-5', 'gpt-5-nano', 'gpt-5-mini',
+            'openai_gpt5', 'openai_gpt5_nano', 'openai_gpt5_mini'
+        ]
+        return model_name in gpt5_models or any(gpt5 in model_name.lower() for gpt5 in ['gpt-5', 'gpt5'])
     
     def get_available_providers(self) -> List[str]:
         """Get list of available providers"""
