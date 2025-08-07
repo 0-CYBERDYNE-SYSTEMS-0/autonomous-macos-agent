@@ -95,6 +95,9 @@ class EnhancedWebSocketDashboard:
         self.connected_clients: Set = set()
         self.server = None
         
+        # User input handling
+        self.user_input_handler = None
+        
         # Dashboard data
         self.recent_updates: List[EnhancedAgentUpdate] = []
         self.agent_stats = {
@@ -211,6 +214,34 @@ class EnhancedWebSocketDashboard:
                 'stats': self.agent_stats,
                 'timestamp': datetime.now().isoformat()
             }, default=str))
+        
+        elif message_type == 'user_input':
+            # Handle user input to send to agent
+            user_message = data.get('message', '')
+            if user_message and self.user_input_handler:
+                # Forward to agent's user input handler
+                try:
+                    response = await self.user_input_handler(user_message)
+                    
+                    # Send acknowledgment to dashboard
+                    await websocket.send(json.dumps({
+                        'type': 'user_input_received',
+                        'message': f"Message sent to agent: {user_message}",
+                        'timestamp': datetime.now().isoformat()
+                    }, default=str))
+                    
+                except Exception as e:
+                    await websocket.send(json.dumps({
+                        'type': 'error',
+                        'message': f"Failed to send message to agent: {str(e)}",
+                        'timestamp': datetime.now().isoformat()
+                    }, default=str))
+            else:
+                await websocket.send(json.dumps({
+                    'type': 'error',
+                    'message': 'No user input handler available or empty message',
+                    'timestamp': datetime.now().isoformat()
+                }, default=str))
         
         elif message_type == 'ping':
             # Heartbeat response
@@ -455,7 +486,7 @@ class EnhancedWebSocketDashboard:
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>🤖 Enhanced Agent Dashboard - Live Monitoring</title>
+    <title>🧠 Autonomous Agent Consciousness Monitor</title>
     <style>
         * {{ margin: 0; padding: 0; box-sizing: border-box; }}
         
@@ -535,6 +566,75 @@ class EnhancedWebSocketDashboard:
             letter-spacing: 1px;
         }}
         
+        .interaction-panel {{
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+            border-radius: 20px;
+            padding: 25px;
+            margin-bottom: 30px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.1);
+        }}
+        
+        .input-section {{
+            display: flex;
+            gap: 10px;
+            margin-top: 15px;
+        }}
+        
+        #userInput {{
+            flex: 1;
+            padding: 12px 16px;
+            border: 2px solid #e0e0e0;
+            border-radius: 25px;
+            font-size: 16px;
+            outline: none;
+            transition: border-color 0.3s ease;
+        }}
+        
+        #userInput:focus {{
+            border-color: #4CAF50;
+        }}
+        
+        #sendButton {{
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 12px 24px;
+            border-radius: 25px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: background 0.3s ease;
+        }}
+        
+        #sendButton:hover {{
+            background: #45a049;
+        }}
+        
+        #sendButton:disabled {{
+            background: #ccc;
+            cursor: not-allowed;
+        }}
+        
+        .input-status {{
+            margin-top: 10px;
+            padding: 8px 16px;
+            border-radius: 15px;
+            font-size: 14px;
+            transition: all 0.3s ease;
+        }}
+        
+        .input-status.success {{
+            background: rgba(76, 175, 80, 0.1);
+            color: #4CAF50;
+            border: 1px solid rgba(76, 175, 80, 0.3);
+        }}
+        
+        .input-status.error {{
+            background: rgba(244, 67, 54, 0.1);
+            color: #f44336;
+            border: 1px solid rgba(244, 67, 54, 0.3);
+        }}
+
         .main-content {{
             display: grid;
             grid-template-columns: 1fr 400px;
@@ -769,8 +869,8 @@ class EnhancedWebSocketDashboard:
     
     <div class="container">
         <div class="header">
-            <h1>🤖 Enhanced Agent Dashboard</h1>
-            <p>Real-time consciousness monitoring with structured intelligence</p>
+            <h1>🧠 Autonomous Agent Consciousness</h1>
+            <p>Live stream of agent thoughts, decisions, and prosperity-focused actions</p>
             <div class="live-indicator" id="liveIndicator">
                 🔴 Connecting to agent consciousness...
             </div>
@@ -803,9 +903,19 @@ class EnhancedWebSocketDashboard:
             </div>
         </div>
         
+        <!-- User Interaction Panel -->
+        <div class="interaction-panel">
+            <h2>💬 Communicate with Agent</h2>
+            <div class="input-section">
+                <input type="text" id="userInput" placeholder="Send a message to the agent..." maxlength="500">
+                <button id="sendButton" onclick="sendUserMessage()">Send</button>
+            </div>
+            <div id="inputStatus" class="input-status"></div>
+        </div>
+
         <div class="main-content">
             <div class="updates-container">
-                <h2>📊 Live Agent Updates</h2>
+                <h2>🧠 Live Consciousness Stream</h2>
                 <div id="updatesContainer"></div>
             </div>
             
@@ -939,6 +1049,11 @@ class EnhancedWebSocketDashboard:
                     
                 case 'updates_response':
                     displayUpdates(data.updates);
+                    break;
+                    
+                case 'user_input_received':
+                case 'error':
+                    handleUserInputResponse(data);
                     break;
                     
                 case 'pong':
@@ -1134,6 +1249,74 @@ class EnhancedWebSocketDashboard:
                 ws.send(JSON.stringify({{type: 'get_stats'}}));
             }}
         }}, 10000);
+        
+        // User Input Functions
+        function sendUserMessage() {{
+            const input = document.getElementById('userInput');
+            const button = document.getElementById('sendButton');
+            const status = document.getElementById('inputStatus');
+            const message = input.value.trim();
+            
+            if (!message) {{
+                showInputStatus('Please enter a message', 'error');
+                return;
+            }}
+            
+            if (!ws || ws.readyState !== WebSocket.OPEN) {{
+                showInputStatus('Not connected to agent. Please wait for connection.', 'error');
+                return;
+            }}
+            
+            // Disable input while sending
+            button.disabled = true;
+            button.textContent = 'Sending...';
+            
+            // Send message to agent
+            ws.send(JSON.stringify({{
+                type: 'user_input',
+                message: message
+            }}));
+            
+            // Clear input and show status
+            input.value = '';
+            showInputStatus('Message sent to agent...', 'success');
+            
+            // Re-enable button
+            setTimeout(() => {{
+                button.disabled = false;
+                button.textContent = 'Send';
+            }}, 1000);
+        }}
+        
+        function showInputStatus(message, type) {{
+            const status = document.getElementById('inputStatus');
+            status.textContent = message;
+            status.className = `input-status ${{type}}`;
+            
+            if (type === 'success') {{
+                setTimeout(() => {{
+                    status.textContent = '';
+                    status.className = 'input-status';
+                }}, 3000);
+            }}
+        }}
+        
+        // Enable Enter key to send message
+        document.getElementById('userInput').addEventListener('keypress', function(e) {{
+            if (e.key === 'Enter' && !e.shiftKey) {{
+                e.preventDefault();
+                sendUserMessage();
+            }}
+        }});
+        
+        // Handle user input responses
+        function handleUserInputResponse(data) {{
+            if (data.type === 'user_input_received') {{
+                showInputStatus('✅ Agent received your message', 'success');
+            }} else if (data.type === 'error') {{
+                showInputStatus(`❌ Error: ${{data.message}}`, 'error');
+            }}
+        }}
     </script>
 </body>
 </html>
@@ -1144,6 +1327,11 @@ class EnhancedWebSocketDashboard:
         
         return str(dashboard_path.absolute())
     
+    def set_user_input_handler(self, handler):
+        """Set the user input handler function"""
+        self.user_input_handler = handler
+        self.logger.info("User input handler connected to dashboard")
+
     def shutdown(self):
         """Shutdown the WebSocket dashboard"""
         try:
