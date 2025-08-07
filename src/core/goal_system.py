@@ -356,8 +356,17 @@ class GoalSystem:
             messages = [{"role": "user", "content": evaluation_prompt}]
             response = self.llm_provider.complete(messages)
             
+            # Ensure response is a dictionary before using .get()
+            if not isinstance(response, dict):
+                self.logger.warning(f"LLM provider returned non-dict response: {type(response)}")
+                return False
+            
             try:
-                evaluation = json.loads(response.get('content', '{}'))
+                content = response.get('content', '{}')
+                if not content:
+                    return False
+                    
+                evaluation = json.loads(content)
                 
                 # Require high confidence for completion
                 if evaluation.get('confidence', 0) >= 80:

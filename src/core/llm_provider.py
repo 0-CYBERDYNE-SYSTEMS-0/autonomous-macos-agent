@@ -1,12 +1,16 @@
 import os
 import logging
 from typing import Dict, List, Optional, Any
+import litellm
 from litellm import completion, Router
 from litellm.exceptions import AuthenticationError, RateLimitError, APIError
 from ..config.models import LLMProviderConfig, Config
 from .context_manager import ContextManager
 from .conversation_summarizer import ConversationSummarizer
 from .prompt_templates import PromptTemplateManager, PromptType
+
+# Configure LiteLLM to drop unsupported parameters globally
+litellm.drop_params = True
 
 class LLMProvider:
     def __init__(self, config: Config):
@@ -43,7 +47,15 @@ class LLMProvider:
                 model_list.append(model_config)
         
         if model_list:
-            self.router = Router(model_list=model_list)
+            # Configure router settings
+            router_settings = {
+                "retry_after": 0,     # Don't wait between retries
+                "num_retries": 1,     # Reduced retries for faster fallback
+            }
+            self.router = Router(
+                model_list=model_list,
+                **router_settings
+            )
         
         self.logger.info(f"LLM Router initialized with {len(model_list)} providers")
     
@@ -54,6 +66,7 @@ class LLMProvider:
                 "model_name": provider_name,
                 "litellm_params": {
                     "model": f"{provider_name}/{provider_config.model}",
+                    "drop_params": True,  # Drop unsupported parameters for all providers
                 }
             }
             
@@ -140,8 +153,14 @@ class LLMProvider:
                     self.logger.warning(f"Fallback provider {fallback_provider} failed: {fallback_error}")
                     continue
             
-            # If all providers fail, raise the original error
-            raise e
+            # If all providers fail, return a consistent error response
+            self.logger.error(f"All providers failed. Original error: {e}")
+            return {
+                "content": f"Error: All LLM providers failed. {str(e)}",
+                "model": "none",
+                "usage": None,
+                "finish_reason": "error"
+            }
     
     def _direct_completion(self, provider_name: str, messages: List[Dict[str, str]], **kwargs) -> Dict[str, Any]:
         """Direct completion without router"""
@@ -177,6 +196,7 @@ class LLMProvider:
         completion_kwargs = {
             "model": model_id,
             "messages": messages,
+            "drop_params": True,  # Drop unsupported parameters
             **kwargs
         }
         
@@ -217,12 +237,20 @@ class LLMProvider:
         # Check if this is a GPT-5 model
         is_gpt5_model = self._is_gpt5_model(model_name)
         
-        if not is_gpt5_model:
-            return kwargs
-        
         # Copy kwargs to avoid modifying original
         converted_kwargs = kwargs.copy()
         
+        # Remove GPT-5 specific parameters from non-GPT-5 models
+        if not is_gpt5_model:
+            # Remove any GPT-5 specific parameters that may have been passed
+            converted_kwargs.pop('reasoning_effort', None)
+            converted_kwargs.pop('verbosity', None)
+            # Convert max_completion_tokens back to max_tokens for non-GPT-5 models
+            if 'max_completion_tokens' in converted_kwargs:
+                converted_kwargs['max_tokens'] = converted_kwargs.pop('max_completion_tokens')
+            return converted_kwargs
+        
+        # GPT-5 model specific handling
         # Convert max_tokens to max_completion_tokens for GPT-5
         if 'max_tokens' in converted_kwargs:
             converted_kwargs['max_completion_tokens'] = converted_kwargs.pop('max_tokens')

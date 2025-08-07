@@ -73,6 +73,15 @@ class MemoryIntegrator:
     def store_experience(self, experience: Dict[str, Any]) -> bool:
         """Store experience in both memory systems"""
         try:
+            # Validate experience data
+            if experience is None:
+                self.logger.warning("Cannot store None experience")
+                return False
+                
+            if not isinstance(experience, dict):
+                self.logger.warning(f"Experience must be a dictionary, got {type(experience)}")
+                return False
+                
             # Determine priority based on experience content
             priority = self._determine_priority(experience)
             

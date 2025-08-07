@@ -303,7 +303,7 @@ class EnhancedAutonomousCore:
             )
         
         # 4. Store reasoning in memory
-        if reasoning and not reasoning.get('error'):
+        if reasoning and isinstance(reasoning, dict) and not reasoning.get('error'):
             reasoning_experience = {
                 'type': 'reasoning',
                 'timestamp': datetime.now().isoformat(),
@@ -312,6 +312,10 @@ class EnhancedAutonomousCore:
                 'cycle_count': self.cycle_count
             }
             self.memory_integrator.store_experience(reasoning_experience)
+        elif reasoning is None:
+            self.logger.warning("Reasoning was None, skipping memory storage")
+        elif isinstance(reasoning, dict) and reasoning.get('error'):
+            self.logger.warning(f"Reasoning failed: {reasoning.get('error')}, skipping memory storage")
         
         # 5. Execute action plan if available
         execution_result = None
