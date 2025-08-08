@@ -93,12 +93,12 @@ class ContextManager:
         """Detect model type from model name"""
         model_lower = model_name.lower()
         
-        # GPT-5 model detection (most specific first)
-        if "gpt-5-nano" in model_lower:
+        # GPT-5 model detection (most specific first, support both dashes and underscores)
+        if "gpt-5-nano" in model_lower or "gpt5_nano" in model_lower:
             return ModelType.GPT_5_NANO
-        elif "gpt-5-mini" in model_lower:
+        elif "gpt-5-mini" in model_lower or "gpt5_mini" in model_lower:
             return ModelType.GPT_5_MINI
-        elif "gpt-5" in model_lower:
+        elif "gpt-5" in model_lower or "gpt5" in model_lower:
             return ModelType.GPT_5
         elif "gpt-4-turbo" in model_lower:
             return ModelType.GPT_4_TURBO

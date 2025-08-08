@@ -12,6 +12,9 @@ import logging
 from pathlib import Path
 from typing import Optional
 
+# Set tokenizers parallelism to avoid fork warnings
+os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
 # Setup path for both module and script execution
 current_dir = Path(__file__).parent
 project_root = current_dir.parent

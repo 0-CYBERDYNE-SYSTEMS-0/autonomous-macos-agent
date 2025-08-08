@@ -409,13 +409,15 @@ class EnhancedAutonomousCore:
             goals_memory = self.memory_integrator.get_optimized_context(goals_query, max_tokens=1500)
             
             # Use goal system with memory context
-            updated_goals = self.goal_system.review_goals(
+            review_result = self.goal_system.review_goals(
                 current_goals=self.current_goals,
                 situation=situation,
                 memory_context=goals_memory
             )
             
-            if updated_goals != self.current_goals:
+            # Extract the updated goals list from the review result
+            if review_result.get('needs_update', False):
+                updated_goals = review_result.get('updated_goals', self.current_goals)
                 self.current_goals = updated_goals
                 self.memory_integrator.set_current_goals([goal.get('description', str(goal)) for goal in updated_goals])
                 
@@ -423,8 +425,9 @@ class EnhancedAutonomousCore:
                 goal_update_experience = {
                     'type': 'goal_update',
                     'timestamp': datetime.now().isoformat(),
-                    'previous_goals': self.current_goals,
-                    'updated_goals': updated_goals,
+                    'completed_goals': review_result.get('completed_goals', []),
+                    'new_goals': review_result.get('new_goals', []),
+                    'modified_goals': review_result.get('modified_goals', []),
                     'reason': 'memory_guided_review'
                 }
                 self.memory_integrator.store_experience(goal_update_experience)
@@ -499,7 +502,14 @@ class EnhancedAutonomousCore:
             action_memory = self.memory_integrator.get_optimized_context(action_query, max_tokens=1000)
             
             # Execute action
-            execution_result = await self.tool_manager.execute_action(action_plan)
+            tool_name = action_plan.get('tool')
+            function_name = action_plan.get('function', action_plan.get('action'))  # Support both 'function' and 'action' keys
+            parameters = action_plan.get('parameters', {})
+            
+            if tool_name and function_name:
+                execution_result = self.tool_manager.execute_tool(tool_name, function_name, **parameters)
+            else:
+                execution_result = {'status': 'error', 'message': f'Invalid action plan: missing tool ({tool_name}) or function ({function_name})'}
             
             # Store execution experience
             execution_experience = {

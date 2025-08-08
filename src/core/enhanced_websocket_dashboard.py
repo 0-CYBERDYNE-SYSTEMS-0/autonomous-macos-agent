@@ -154,11 +154,17 @@ class EnhancedWebSocketDashboard:
                 
                 async def start_server():
                     """Start the WebSocket server"""
-                    self.server = await websockets.serve(
-                        handle_client, "localhost", self.port
-                    )
-                    self.logger.info(f"🌐 Enhanced WebSocket Dashboard started on port {self.port}")
-                    await self.server.wait_closed()
+                    try:
+                        self.server = await websockets.serve(
+                            handle_client, "localhost", self.port
+                        )
+                        self.logger.info(f"🌐 Enhanced WebSocket Dashboard started on port {self.port}")
+                        await self.server.wait_closed()
+                    except OSError as e:
+                        if e.errno == 48:  # Address already in use
+                            self.logger.warning(f"Port {self.port} already in use, WebSocket dashboard may already be running")
+                        else:
+                            raise
                 
                 loop.run_until_complete(start_server())
                 
