@@ -8,6 +8,7 @@ from ..config.models import LLMProviderConfig, Config
 from .context_manager import ContextManager
 from .conversation_summarizer import ConversationSummarizer
 from .prompt_templates import PromptTemplateManager, PromptType
+import openai
 
 # Configure LiteLLM to drop unsupported parameters globally
 litellm.drop_params = True
@@ -58,17 +59,54 @@ class LLMProvider:
             )
         
         self.logger.info(f"LLM Router initialized with {len(model_list)} providers")
+        
+        # Validate GPT-5 models if configured
+        self._validate_openai_models()
+    
+    def _validate_openai_models(self):
+        """Validate OpenAI models are available"""
+        try:
+            openai_key = os.getenv("OPENAI_API_KEY")
+            if not openai_key:
+                return
+            
+            client = openai.OpenAI(api_key=openai_key)
+            
+            # Get available models
+            models = client.models.list()
+            available_model_ids = [model.id for model in models.data]
+            
+            # Check configured GPT-5 models
+            gpt5_models = ["gpt-5", "gpt-5-mini", "gpt-5-nano"]
+            for model_name in gpt5_models:
+                if model_name in available_model_ids:
+                    self.logger.info(f"✅ Validated OpenAI model: {model_name}")
+                else:
+                    self.logger.warning(f"⚠️  OpenAI model not found: {model_name}")
+                    
+        except Exception as e:
+            self.logger.warning(f"Could not validate OpenAI models: {e}")
     
     def _get_model_config(self, provider_name: str, provider_config: LLMProviderConfig) -> Optional[Dict[str, Any]]:
         """Get model configuration for a specific provider"""
         try:
-            base_config = {
-                "model_name": provider_name,
-                "litellm_params": {
-                    "model": f"{provider_name}/{provider_config.model}",
-                    "drop_params": True,  # Drop unsupported parameters for all providers
+            # For OpenAI GPT-5 models, use direct model names without provider prefix
+            if provider_name.startswith("openai_gpt5"):
+                base_config = {
+                    "model_name": provider_name,
+                    "litellm_params": {
+                        "model": provider_config.model,  # Direct model name (gpt-5-mini, gpt-5-nano, gpt-5)
+                        "drop_params": True,
+                    }
                 }
-            }
+            else:
+                base_config = {
+                    "model_name": provider_name,
+                    "litellm_params": {
+                        "model": f"{provider_name}/{provider_config.model}",
+                        "drop_params": True,  # Drop unsupported parameters for all providers
+                    }
+                }
             
             # Add API key if available
             api_key = provider_config.get_api_key()
@@ -88,8 +126,8 @@ class LLMProvider:
             elif provider_name == "lmstudio":
                 base_config["litellm_params"]["model"] = f"openai/{provider_config.model}"
                 base_config["litellm_params"]["api_key"] = provider_config.api_key or "fake_key"
-            elif provider_name == "openai" or provider_name.startswith("openai_"):
-                # Handle OpenAI models including GPT-5-nano
+            elif provider_name == "openai" and not provider_name.startswith("openai_gpt5"):
+                # Regular OpenAI models (gpt-4o, etc.)
                 base_config["litellm_params"]["model"] = provider_config.model
             elif provider_name == "openrouter":
                 # OpenRouter models need special handling
@@ -185,8 +223,11 @@ class LLMProvider:
             model_id = f"ollama/{provider_config.model}"
         elif provider_name == "lmstudio":
             model_id = f"openai/{provider_config.model}"
-        elif provider_name == "openai" or provider_name.startswith("openai_"):
-            # OpenAI models use direct model names (gpt-4o, gpt-5-nano, etc.)
+        elif provider_name.startswith("openai_gpt5"):
+            # GPT-5 models use direct model names (gpt-5-mini, gpt-5-nano, gpt-5)
+            model_id = provider_config.model
+        elif provider_name == "openai":
+            # Regular OpenAI models use direct model names (gpt-4o, etc.)
             model_id = provider_config.model
         elif provider_name == "openrouter":
             model_id = f"openrouter/{provider_config.model}"
