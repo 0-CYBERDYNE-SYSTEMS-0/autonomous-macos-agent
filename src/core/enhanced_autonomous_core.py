@@ -27,12 +27,8 @@ from .journaling_system import JournalingSystem, JournalEntry, JournalEntryType
 from .prompt_templates import PromptType
 from ..utils.safety import SafetyChecker
 
-# Import WebSocket dashboard with fallback
-try:
-    from .enhanced_websocket_dashboard import EnhancedWebSocketDashboard
-    WEBSOCKET_AVAILABLE = True
-except ImportError:
-    WEBSOCKET_AVAILABLE = False
+# WebSocket availability for compatibility  
+WEBSOCKET_AVAILABLE = True
 
 
 class EnhancedAutonomousCore:
@@ -65,21 +61,7 @@ class EnhancedAutonomousCore:
             self.memory_integrator.legacy_memory  # Backward compatibility
         )
         
-        # Initialize consciousness dashboard
-        self.consciousness_dashboard = None
-        if WEBSOCKET_AVAILABLE:
-            try:
-                self.consciousness_dashboard = EnhancedWebSocketDashboard(port=8765)
-                # Connect user input handler
-                self.consciousness_dashboard.set_user_input_handler(self._handle_user_input)
-                # Start dashboard in background
-                import threading
-                dashboard_thread = threading.Thread(target=self._start_consciousness_dashboard, daemon=True)
-                dashboard_thread.start()
-                self.logger.info("🌐 Consciousness dashboard started on ws://localhost:8765")
-            except Exception as e:
-                self.logger.warning(f"Could not start consciousness dashboard: {e}")
-                self.consciousness_dashboard = None
+        # Use journaling system's enhanced dashboard instead of creating a separate one
         
         # Register for user input handling
         self.journaling_system.register_user_input_handler(self._handle_user_input)
@@ -736,35 +718,27 @@ class EnhancedAutonomousCore:
         
         self.running = False
     
-    def _start_consciousness_dashboard(self):
-        """Start the consciousness dashboard server"""
-        if self.consciousness_dashboard:
-            try:
-                # The dashboard starts automatically in its constructor
-                self.logger.info("Consciousness dashboard server started")
-            except Exception as e:
-                self.logger.error(f"Failed to start consciousness dashboard server: {e}")
     
     def _stream_consciousness_thought(self, thought_type: str, content: str, emotion: str = "neutral", importance: int = 5):
-        """Stream a consciousness thought to the dashboard"""
-        if self.consciousness_dashboard:
-            try:
-                consciousness_entry = JournalEntry(
-                    entry_type=JournalEntryType.REFLECTION,
-                    title=f"🧠 {thought_type}",
-                    content=content,
-                    emotion=emotion,
-                    importance=importance,
-                    tags=["consciousness", "autonomous", thought_type.lower()],
-                    metadata={
-                        'consciousness_type': thought_type,
-                        'autonomous_cycle': self.cycle_count,
-                        'session_time': (datetime.now() - self.session_start_time).total_seconds() if self.session_start_time else 0
-                    }
-                )
-                self.consciousness_dashboard.process_journal_entry(consciousness_entry)
-            except Exception as e:
-                self.logger.debug(f"Could not stream consciousness thought: {e}")
+        """Stream a consciousness thought to the dashboard via journaling system"""
+        try:
+            consciousness_entry = JournalEntry(
+                entry_type=JournalEntryType.REFLECTION,
+                title=f"🧠 {thought_type}",
+                content=content,
+                emotion=emotion,
+                importance=importance,
+                tags=["consciousness", "autonomous", thought_type.lower()],
+                metadata={
+                    'consciousness_type': thought_type,
+                    'autonomous_cycle': self.cycle_count,
+                    'session_time': (datetime.now() - self.session_start_time).total_seconds() if self.session_start_time else 0
+                }
+            )
+            # Use journaling system for proper streaming to dashboard
+            self.journaling_system.log_journal_entry(consciousness_entry)
+        except Exception as e:
+            self.logger.debug(f"Could not stream consciousness thought: {e}")
     
     def _stream_goal_thought(self, goal_content: str, goal_reasoning: str = ""):
         """Stream goal-related consciousness to dashboard"""
