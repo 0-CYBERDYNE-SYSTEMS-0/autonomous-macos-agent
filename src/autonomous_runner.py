@@ -47,12 +47,13 @@ class AutonomousRunner:
     This class handles the startup, monitoring, and lifecycle of the autonomous agent.
     """
     
-    def __init__(self, config_path: str = "config.yaml", use_qwen3_coder: bool = False, use_glm45: bool = False, use_gpt5_nano: bool = False, use_gpt5_mini: bool = False):
+    def __init__(self, config_path: str = "config.yaml", use_qwen3_coder: bool = False, use_glm45: bool = False, use_gpt5_nano: bool = False, use_gpt5_mini: bool = False, custom_model: Optional[str] = None):
         self.config_path = config_path
         self.use_qwen3_coder = use_qwen3_coder
         self.use_glm45 = use_glm45
         self.use_gpt5_nano = use_gpt5_nano
         self.use_gpt5_mini = use_gpt5_mini
+        self.custom_model = custom_model
         self.autonomous_core = None
         self.performance_monitor = None
         self.running = False
@@ -65,6 +66,10 @@ class AutonomousRunner:
     def initialize(self) -> bool:
         """Initialize the autonomous agent system"""
         try:
+            # Disable heavy semantic downloads unless explicitly enabled
+            os.environ.setdefault("AGENT_DISABLE_SEMANTIC", "1")
+            # Quiet LiteLLM router/provider logging
+            os.environ.setdefault("LITELLM_LOG", "OFF")
             # Load configuration
             config_manager = ConfigManager(self.config_path)
             config = config_manager.load_config()
@@ -106,6 +111,10 @@ class AutonomousRunner:
             if self.use_gpt5_mini:
                 self._configure_gpt5_mini(config)
             
+            # Override with custom model if specified
+            if self.custom_model:
+                self._configure_custom_model(config)
+            
             # Initialize enhanced autonomous core
             self.autonomous_core = EnhancedAutonomousCore(config)
             
@@ -120,32 +129,54 @@ class AutonomousRunner:
             return False
     
     def run(self) -> None:
-        """Run the autonomous agent"""
+        """Run the autonomous agent with a supervisor loop for resilience"""
         if not self.initialize():
             sys.exit(1)
-        
+
+        backoff_seconds = 1
+        max_backoff = 60
+        restart_count = 0
+        max_restarts = 1000000  # effectively unlimited, but bounded
+
         try:
             self.running = True
-            
+
             # Print startup banner
             self._print_startup_banner()
-            
+
             # Check system readiness
             if not self._check_system_readiness():
                 self.logger.error("System not ready for autonomous operation")
                 sys.exit(1)
-            
-            # Start autonomous operation
-            self.logger.info("🚀 Starting autonomous operation...")
-            
-            # Run the enhanced autonomous core (async)
+
+            # Supervisor loop: restart the autonomous core on crash or rollover
             import asyncio
-            asyncio.run(self.autonomous_core.run_autonomously())
-            
-        except KeyboardInterrupt:
-            self.logger.info("Autonomous operation interrupted by user")
-        except Exception as e:
-            self.logger.error(f"Autonomous operation failed: {e}")
+            while self.running and restart_count < max_restarts:
+                try:
+                    self.logger.info("🚀 Starting autonomous operation (supervised)...")
+                    asyncio.run(self.autonomous_core.run_autonomously())
+                    # Normal return indicates graceful stop (e.g., session rollover)
+                    self.logger.info("♻️  Autonomous session ended; preparing seamless rollover...")
+                    restart_count += 1
+                    backoff_seconds = 1  # reset backoff after a clean session
+                    time.sleep(2)  # small pause between sessions
+                    # Recreate the core for a fresh session while preserving on-disk memory
+                    # (Configuration may have changed; re-instantiate to pick up updates)
+                    self.autonomous_core = EnhancedAutonomousCore(self.autonomous_core.config)
+                    continue
+                except KeyboardInterrupt:
+                    self.logger.info("Autonomous operation interrupted by user")
+                    break
+                except Exception as e:
+                    self.logger.error(f"💥 Autonomous core crashed: {e}")
+                    restart_count += 1
+                    self.logger.info(f"Supervisor will restart after {backoff_seconds}s (attempt {restart_count})")
+                    time.sleep(backoff_seconds)
+                    backoff_seconds = min(max_backoff, backoff_seconds * 2)
+                    # Recreate the core for a clean restart
+                    self.autonomous_core = EnhancedAutonomousCore(self.autonomous_core.config)
+                    continue
+
         finally:
             self._shutdown()
     
@@ -334,6 +365,27 @@ class AutonomousRunner:
         else:
             self.logger.error("OpenAI GPT-5-mini provider not found in configuration")
             raise ValueError("OpenAI GPT-5-mini provider not configured in config.yaml")
+    
+    def _configure_custom_model(self, config):
+        """Configure the system to use a custom model via LM Studio"""
+        self.logger.info(f"🔧 Configuring custom model: {self.custom_model}")
+        
+        # Update existing LM Studio provider config with custom model
+        if hasattr(config.llm, 'providers') and 'lmstudio' in config.llm.providers:
+            lmstudio_config = config.llm.providers['lmstudio']
+            
+            # Configure custom model settings
+            lmstudio_config.enabled = True
+            lmstudio_config.model = self.custom_model
+            # Keep existing api_base and api_key settings
+            
+            # Set as default provider
+            config.llm.default_provider = "lmstudio"
+            
+            self.logger.info(f"✅ Custom model configured: {self.custom_model}")
+        else:
+            self.logger.error("LM Studio provider not found in configuration")
+            raise ValueError("LM Studio provider not configured in config.yaml")
 
 def main():
     """Main entry point for autonomous operation"""
@@ -377,6 +429,11 @@ def main():
         action="store_true",
         help="Use GPT-5-mini model via OpenAI"
     )
+    parser.add_argument(
+        "--model", "-m",
+        type=str,
+        help="Override LM Studio model (e.g., 'lucy-128k', 'deepseek-r1-32b')"
+    )
     
     args = parser.parse_args()
     
@@ -408,7 +465,8 @@ def main():
         use_qwen3_coder=args.qwen3_coder,
         use_glm45=args.glm45,
         use_gpt5_nano=getattr(args, 'gpt5_nano', False),
-        use_gpt5_mini=getattr(args, 'gpt5_mini', False)
+        use_gpt5_mini=getattr(args, 'gpt5_mini', False),
+        custom_model=args.model
     )
     runner.run()
 

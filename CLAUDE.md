@@ -40,12 +40,18 @@ uv run python -m src.autonomous_runner --glm45
 # Enhanced with OpenAI GPT-5-nano support
 uv run python -m src.autonomous_runner --gpt5-nano
 
+# Custom model override for LM Studio (without editing config)
+uv run python -m src.autonomous_runner --model lucy-128k
+uv run python -m src.autonomous_runner --model deepseek-r1-32b
+uv run python -m src.autonomous_runner -m "custom-model-name"
+
 # CLI interface with multiple options
-uv run python -m src.cli autonomous [--daemon] [--verbose] [--qwen3-coder] [--gpt5-nano]
+uv run python -m src.cli autonomous [--daemon] [--verbose] [--qwen3-coder] [--gpt5-nano] [--model MODEL_NAME]
 
 # Direct entry points
 python main.py autonomous                # Standard awakening
 python main.py wake-up                   # Alternative awakening command
+python main.py autonomous --model lucy-128k  # With custom LM Studio model
 
 # Background daemon mode
 python main.py autonomous --daemon
@@ -324,7 +330,8 @@ src/
 - **Autonomous Commands**: `autonomous`, `wake-up` 
 - **Control Commands**: `status`, `goals`, `performance`, `pause`, `resume`, `stop`
 - **Development Commands**: `validate`, `benchmark`, `safety-check`
-- **Flags**: `--daemon`, `--verbose`, `--qwen3-coder`, `--glm45`, `--gpt5-nano`, `--config`
+- **Flags**: `--daemon`, `--verbose`, `--qwen3-coder`, `--glm45`, `--gpt5-nano`, `--model`, `--config`
+- **Model Override**: `--model` or `-m` flag allows dynamic LM Studio model selection without config editing
 - **External Ollama**: Default configuration uses remote endpoint for enhanced performance
 - **Vision Integration**: Local granite3.2-vision for visual analysis tasks
 
