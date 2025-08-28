@@ -84,21 +84,25 @@ python main.py validate
 ### Code Quality & Development
 ```bash
 # Format code with Black (configured in pyproject.toml)
-black src/ --line-length 88
+uv run black src/ --line-length 88
 
-# Lint with Ruff (comprehensive linting)
-ruff check src/
+# Lint with Ruff (comprehensive linting)  
+uv run ruff check src/
 
 # Type checking with MyPy (strict mode enabled)
-mypy src/
+uv run mypy src/
+
+# Install development dependencies
+uv sync --group dev
+
+# Install test dependencies
+uv sync --group test
 
 # Run single test file
-python -m pytest tests/test_specific.py -v
+uv run pytest tests/test_specific.py -v
 
-# Development tools configured in pyproject.toml
-uv run black src/
-uv run ruff check src/
-uv run mypy src/
+# Coverage testing
+uv run pytest --cov=src tests/
 
 # Check model availability
 python check_models.py
@@ -205,13 +209,14 @@ The agent is built around an interconnected consciousness architecture:
 ### Multi-Provider LLM Architecture
 
 The system supports multiple LLM providers with intelligent fallback:
-- **Primary**: Configurable via `config.yaml` (default: External Ollama qwen3-coder:latest)
-- **Providers**: OpenAI GPT-4, Anthropic Claude, Groq Llama, Ollama (local/remote), LMStudio, OpenRouter
-- **External Ollama**: Remote Ollama endpoint at `http://100.72.41.118:11434` for enhanced performance
+- **Primary**: Configurable via `config.yaml` (default: LM Studio local endpoint)
+- **Providers**: OpenAI GPT-4/GPT-5, Anthropic Claude, Groq Llama, Ollama (local/remote), LMStudio, OpenRouter
+- **LM Studio**: Primary local endpoint at `http://localhost:1234/v1` with qwen/qwen3-4b-2507
+- **External Ollama**: Remote Ollama endpoint at `http://100.72.41.118:11434` for qwen3-coder:latest
 - **Vision Support**: Local Ollama granite3.2-vision:latest for visual analysis
 - **Fallback Chain**: Configurable provider switching (can be disabled for external-only mode)
 - **Health Monitoring**: Real-time provider availability checking
-- **OpenRouter Integration**: GLM-4.5 support via OpenRouter API
+- **OpenRouter Integration**: DeepSeek R1 support via OpenRouter API
 
 ### Safety & Consciousness Architecture
 
@@ -258,10 +263,11 @@ Multi-layered safety ensures responsible autonomous operation:
 
 ### Package Management
 - **UV**: Modern Python dependency management (required)
-- **Dependencies**: LiteLLM, PyAutoGUI, PyObjC, WebSockets, SQLAlchemy, sentence-transformers, faiss-cpu
+- **Core Dependencies**: LiteLLM, PyAutoGUI, PyObjC, WebSockets, SQLAlchemy, sentence-transformers, faiss-cpu, Rich, Click
 - **Enhanced Memory**: sentence-transformers for embeddings, faiss-cpu for vector search, tiktoken for tokenization
 - **Development Tools**: Black, Ruff, MyPy, Pytest configured in `pyproject.toml` with strict settings
 - **Optional Dependencies**: Enhanced memory system (`requirements-enhanced-memory.txt`), monitoring system (`requirements-enhanced-monitoring.txt`)
+- **Development Groups**: Use `uv sync --group dev` for dev tools, `uv sync --group test` for testing
 
 ### Project Structure
 ```
@@ -360,3 +366,12 @@ The latest version includes a revolutionary memory architecture:
 - **Performance Metrics**: System resource and decision quality tracking
 - **Visual Analytics**: Interactive dashboard with live updates
 - **Auto-Launch**: Automatic dashboard deployment during testing
+
+### CASCADE-9 Performance Optimization
+The latest version includes comprehensive performance optimization strategy:
+- **Benchmarking Framework**: Systematic performance measurement across 6 key metrics
+- **Decision Latency**: Target 40% reduction through prompt optimization and context management
+- **Tool Success Rate**: Achieving 95%+ success rate with enhanced error handling
+- **Token Efficiency**: 30% cost reduction through response optimization
+- **Memory Optimization**: Advanced caching and consolidation strategies
+- **Reproducible Testing**: Automated benchmark harness for continuous improvement
